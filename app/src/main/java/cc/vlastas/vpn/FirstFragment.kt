@@ -11,7 +11,7 @@ import cc.vlastas.vpn.databinding.FragmentFirstBinding
 /**
  * A simple [Fragment] subclass as the default destination in the navigation.
  */
-class irstFragment : Fragment() {
+class FirstFragment : Fragment() {
 
     private var _binding: FragmentFirstBinding? = null
 
