@@ -24,8 +24,11 @@ class HomePage : Fragment() {
     ): View {
 
         _binding = HomePageBinding.inflate(inflater, container, false)
+        val vpnConnectButton = binding.vnpConnectButton
+        vpnConnectButton.setOnClickListener {
+            
+        }
         return binding.root
-
     }
 
     override fun onDestroyView() {
