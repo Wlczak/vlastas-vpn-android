@@ -1,0 +1,13 @@
+version: 2
+updates:
+    - package-ecosystem: "gradle"
+      directory: "/app/"
+      schedule:
+          interval: "weekly"
+          day: "friday"
+          time: "08:00"
+      cooldown:
+        default-days: 60
+        semver-major-days: 60
+        semver-minor-days: 30
+        semver-patch-days: 30
