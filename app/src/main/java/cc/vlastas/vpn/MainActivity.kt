@@ -22,32 +22,33 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import cc.vlastas.vpn.services.CounterService
+import cc.vlastas.vpn.services.ConnectionStatus
+import cc.vlastas.vpn.services.VpnConnectionService
 import cc.vlastas.vpn.ui.theme.VlastasVPNTheme
 
 class MainActivity : ComponentActivity() {
-    private var counterService: CounterService? = null
+    private var vpnService: VpnConnectionService? = null
     private var isBound = false
-    private var count by mutableStateOf(0)
+    private var connectionStatus by mutableStateOf(ConnectionStatus.Unknown)
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(
             name: ComponentName?, service: IBinder?
         ) {
-            val binder = service as CounterService.LocalBinder
-            counterService = binder.getService()
+            val binder = service as VpnConnectionService.LocalBinder
+            vpnService = binder.getService()
             isBound = true
-            count = counterService?.getCount() ?: 0
+            connectionStatus = vpnService?.getConnectionStatus() ?: ConnectionStatus.Unknown
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
-            counterService = null
+            vpnService = null
             isBound = false
         }
     }
 
     override fun onStart() {
         super.onStart()
-        Intent(this, CounterService::class.java).also { intent ->
+        Intent(this, VpnConnectionService::class.java).also { intent ->
             bindService(intent, connection, BIND_AUTO_CREATE)
         }
     }
@@ -66,8 +67,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             VlastasVPNTheme {
                 VlastasVPNApp(
-                    onIncrement = { counterService?.increment()?.let { count = it  } },
-                    count = count
+                    connectionStatus = connectionStatus,
+                    onConnect = { vpnService?.onConnect()?.let { connectionStatus = it } },
+                    onDisconnect = { vpnService?.onDisconect()?.let { connectionStatus = it } }
                 )
             }
         }
@@ -75,9 +77,19 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun VlastasVPNApp(onIncrement: () -> Unit, count: Int) {
+fun VlastasVPNApp(
+    connectionStatus: ConnectionStatus,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
-    Scaffold(bottomBar = { ButtonBar(onIncrement = onIncrement, count = count) }) { paddingValues ->
+    Scaffold(bottomBar = {
+        ButtonBar(
+            connectionStatus,
+            onConnect,
+            onDisconnect
+        )
+    }) { paddingValues ->
         Box(modifier = Modifier.padding(paddingValues))
     }
 }
@@ -90,13 +102,25 @@ enum class AppDestinations(
 }
 
 @Composable
-fun ButtonBar(modifier: Modifier = Modifier, onIncrement: () -> Unit, count: Int) {
+fun ButtonBar(
+    connectionStatus: ConnectionStatus,
+    onConnect: () -> Unit,
+    onDisconnect: () -> Unit,
+    modifier: Modifier = Modifier
+) {
     Box(
         Modifier
             .padding(16.dp, bottom = 64.dp)
             .fillMaxWidth(), contentAlignment = Alignment.Center
     ) {
         Button(
-            onClick = onIncrement, modifier = modifier){Text(count.toString())}
+            onClick =onConnect, modifier = modifier
+        ) {
+            when (connectionStatus) {
+                ConnectionStatus.Unknown -> Text("Unknown")
+                ConnectionStatus.Connected -> Text("Connected")
+                else -> Text("IDK")
+            }
+        }
     }
 }
