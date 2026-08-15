@@ -24,3 +24,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "Vlasta\'s VPN"
 include(":app")
+ 
