@@ -3,11 +3,13 @@ package cc.vlastas.vpn
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
+import android.net.VpnService
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -30,6 +32,27 @@ class MainActivity : ComponentActivity() {
     private var vpnService: VpnConnectionService? = null
     private var isBound = false
     private var connectionStatus by mutableStateOf(ConnectionStatus.Unknown)
+
+    private val vpnPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == RESULT_OK) doConnect()
+        }
+
+    private fun requestConnect() {
+        val prepareIntent = VpnService.prepare(this)
+        if (prepareIntent != null) {
+            // consent not yet granted — launch the system dialog
+            vpnPermissionLauncher.launch(prepareIntent)
+        } else {
+            // already granted previously — skip straight to connecting
+            doConnect()
+        }
+    }
+
+    private fun doConnect() {
+        connectionStatus = vpnService?.onConnect() ?: connectionStatus
+    }
+
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(
             name: ComponentName?, service: IBinder?
@@ -68,7 +91,7 @@ class MainActivity : ComponentActivity() {
             VlastasVPNTheme {
                 VlastasVPNApp(
                     connectionStatus = connectionStatus,
-                    onConnect = { vpnService?.onConnect()?.let { connectionStatus = it } },
+                    requestConnect = { requestConnect() },
                     onDisconnect = { vpnService?.onDisconect()?.let { connectionStatus = it } }
                 )
             }
@@ -79,14 +102,14 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun VlastasVPNApp(
     connectionStatus: ConnectionStatus,
-    onConnect: () -> Unit,
+    requestConnect: () -> Unit,
     onDisconnect: () -> Unit,
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
     Scaffold(bottomBar = {
         ButtonBar(
             connectionStatus,
-            onConnect,
+            requestConnect,
             onDisconnect
         )
     }) { paddingValues ->
@@ -104,7 +127,7 @@ enum class AppDestinations(
 @Composable
 fun ButtonBar(
     connectionStatus: ConnectionStatus,
-    onConnect: () -> Unit,
+    requestConnect: () -> Unit,
     onDisconnect: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -114,12 +137,22 @@ fun ButtonBar(
             .fillMaxWidth(), contentAlignment = Alignment.Center
     ) {
         Button(
-            onClick =onConnect, modifier = modifier
+            onClick = when (connectionStatus) {
+                ConnectionStatus.Connected -> onDisconnect
+                ConnectionStatus.Disconnected -> requestConnect
+                ConnectionStatus.Unknown -> requestConnect
+                else -> {
+                    return
+                }
+
+            }, modifier = modifier
         ) {
             when (connectionStatus) {
                 ConnectionStatus.Unknown -> Text("Unknown")
+                ConnectionStatus.Connecting -> Text("Connecting")
                 ConnectionStatus.Connected -> Text("Connected")
-                else -> Text("IDK")
+                ConnectionStatus.Disconnecting -> Text("Disconnecting")
+                ConnectionStatus.Disconnected -> Text("Disconnected")
             }
         }
     }
