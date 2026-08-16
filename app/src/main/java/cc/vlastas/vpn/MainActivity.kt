@@ -24,9 +24,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import cc.vlastas.vpn.services.ConnectionStatus
 import cc.vlastas.vpn.services.VpnConnectionService
 import cc.vlastas.vpn.ui.theme.VlastasVPNTheme
+import com.wireguard.android.backend.GoBackend
+import com.wireguard.config.Config
+import com.wireguard.config.Interface
+import com.wireguard.config.Peer
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var vpnService: VpnConnectionService? = null
@@ -35,22 +41,34 @@ class MainActivity : ComponentActivity() {
 
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-            if (result.resultCode == RESULT_OK) doConnect()
+            if (result.resultCode == RESULT_OK) lifecycleScope.launch { doConnect() }
         }
 
     private fun requestConnect() {
-        val prepareIntent = VpnService.prepare(this)
+        val prepareIntent = GoBackend.VpnService.prepare(this)
         if (prepareIntent != null) {
             // consent not yet granted — launch the system dialog
             vpnPermissionLauncher.launch(prepareIntent)
         } else {
             // already granted previously — skip straight to connecting
-            doConnect()
+            lifecycleScope.launch { doConnect() }
         }
     }
 
-    private fun doConnect() {
-        connectionStatus = vpnService?.onConnect() ?: connectionStatus
+    private suspend fun doConnect() {
+
+        val testingConfig = Config.Builder().setInterface(
+            Interface // Client
+                .Builder().parsePrivateKey("")
+                .parseAddresses("10.0.0.108/32").build()
+        ).addPeer(
+            Peer.Builder().parsePublicKey("") //Server
+                .parseEndpoint("").parseAllowedIPs("10.0.0.0/24")
+                .parsePreSharedKey("")
+                .parsePersistentKeepalive("25")
+                .build()
+        ).build()
+        connectionStatus = vpnService?.onConnect(testingConfig) ?: connectionStatus
     }
 
     private val connection = object : ServiceConnection {
@@ -92,8 +110,7 @@ class MainActivity : ComponentActivity() {
                 VlastasVPNApp(
                     connectionStatus = connectionStatus,
                     requestConnect = { requestConnect() },
-                    onDisconnect = { vpnService?.onDisconect()?.let { connectionStatus = it } }
-                )
+                    onDisconnect = { vpnService?.onDisconect()?.let { connectionStatus = it } })
             }
         }
     }
@@ -108,9 +125,7 @@ fun VlastasVPNApp(
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
     Scaffold(bottomBar = {
         ButtonBar(
-            connectionStatus,
-            requestConnect,
-            onDisconnect
+            connectionStatus, requestConnect, onDisconnect
         )
     }) { paddingValues ->
         Box(modifier = Modifier.padding(paddingValues))
