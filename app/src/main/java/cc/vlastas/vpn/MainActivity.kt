@@ -3,7 +3,6 @@ package cc.vlastas.vpn
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
-import android.net.VpnService
 import android.os.Bundle
 import android.os.IBinder
 import androidx.activity.ComponentActivity
@@ -26,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import cc.vlastas.vpn.services.ConnectionStatus
+import cc.vlastas.vpn.services.LocationService
 import cc.vlastas.vpn.services.VpnConnectionService
 import cc.vlastas.vpn.ui.theme.VlastasVPNTheme
 import com.wireguard.android.backend.GoBackend
@@ -36,8 +36,12 @@ import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private var vpnService: VpnConnectionService? = null
-    private var isBound = false
+    private var isVpnServiceBound = false
     private var connectionStatus by mutableStateOf(ConnectionStatus.Unknown)
+
+    private var locationService: LocationService? = null
+    private var isLocationServiceBound = false
+
 
     private val vpnPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -71,34 +75,56 @@ class MainActivity : ComponentActivity() {
         connectionStatus = vpnService?.onConnect(testingConfig) ?: connectionStatus
     }
 
-    private val connection = object : ServiceConnection {
+    private val vpnServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(
             name: ComponentName?, service: IBinder?
         ) {
             val binder = service as VpnConnectionService.LocalBinder
             vpnService = binder.getService()
-            isBound = true
+            isVpnServiceBound = true
             connectionStatus = vpnService?.getConnectionStatus() ?: ConnectionStatus.Unknown
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             vpnService = null
-            isBound = false
+            isVpnServiceBound = false
+        }
+    }
+
+    private val locationServiceConnection = object: ServiceConnection {
+        override fun onServiceConnected(
+            name: ComponentName?, service: IBinder?
+        ) {
+            val binder = service as LocationService.LocalBinder
+            locationService = binder.getService()
+            isLocationServiceBound = true
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            locationService = null
+            isLocationServiceBound = false
         }
     }
 
     override fun onStart() {
         super.onStart()
         Intent(this, VpnConnectionService::class.java).also { intent ->
-            bindService(intent, connection, BIND_AUTO_CREATE)
+            bindService(intent, vpnServiceConnection, BIND_AUTO_CREATE)
+        }
+        Intent(this, LocationService::class.java).also { intent ->
+            bindService(intent, locationServiceConnection, BIND_AUTO_CREATE)
         }
     }
 
     override fun onStop() {
         super.onStop()
-        if (isBound) {
-            unbindService(connection)
-            isBound = false
+        if (isVpnServiceBound) {
+            unbindService(vpnServiceConnection)
+            isVpnServiceBound = false
+        }
+        if (isLocationServiceBound){
+            unbindService(locationServiceConnection)
+            isLocationServiceBound = false
         }
     }
 
