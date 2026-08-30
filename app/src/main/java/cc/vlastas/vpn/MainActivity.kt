@@ -10,14 +10,21 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetState
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetScaffoldState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +40,7 @@ import com.wireguard.config.Config
 import com.wireguard.config.Interface
 import com.wireguard.config.Peer
 import kotlinx.coroutines.launch
+import org.intellij.lang.annotations.JdkConstants
 
 class MainActivity : ComponentActivity() {
     private var vpnService: VpnConnectionService? = null
@@ -91,7 +99,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val locationServiceConnection = object: ServiceConnection {
+    private val locationServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(
             name: ComponentName?, service: IBinder?
         ) {
@@ -122,7 +130,7 @@ class MainActivity : ComponentActivity() {
             unbindService(vpnServiceConnection)
             isVpnServiceBound = false
         }
-        if (isLocationServiceBound){
+        if (isLocationServiceBound) {
             unbindService(locationServiceConnection)
             isLocationServiceBound = false
         }
@@ -142,6 +150,7 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun VlastasVPNApp(
     connectionStatus: ConnectionStatus,
@@ -149,12 +158,28 @@ fun VlastasVPNApp(
     onDisconnect: () -> Unit,
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
-    Scaffold(bottomBar = {
-        ButtonBar(
-            connectionStatus, requestConnect, onDisconnect
-        )
-    }) { paddingValues ->
-        Box(modifier = Modifier.padding(paddingValues))
+    var showModalSheet by remember { mutableStateOf(false) }
+    Scaffold(
+        bottomBar = {
+            ButtonBar(
+                connectionStatus, requestConnect, onDisconnect, { showModalSheet = true }
+            )
+        }) { paddingValues ->
+        Box(modifier = Modifier.padding(paddingValues)) {
+            if (showModalSheet) {
+                ModalBottomSheet(onDismissRequest = { showModalSheet = false }) {
+                    Column() {
+                        Text("test")
+                        Text("test")
+                        Text("test")
+                        Text("test")
+                        Text("test")
+                        Text("test")
+                    }
+                }
+            }
+        }
+
     }
 }
 
@@ -170,13 +195,15 @@ fun ButtonBar(
     connectionStatus: ConnectionStatus,
     requestConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    showModalSheet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(
+    Column(
         Modifier
             .padding(16.dp, bottom = 64.dp)
-            .fillMaxWidth(), contentAlignment = Alignment.Center
+            .fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        Button(onClick = showModalSheet) { Text("Change location") }
         Button(
             onClick = when (connectionStatus) {
                 ConnectionStatus.Connected -> onDisconnect
