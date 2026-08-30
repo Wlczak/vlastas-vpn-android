@@ -9,18 +9,29 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ExposedDropdownMenuAnchorType
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SheetState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberBottomSheetScaffoldState
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +41,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.lifecycleScope
 import cc.vlastas.vpn.services.ConnectionStatus
 import cc.vlastas.vpn.services.LocationService
@@ -40,7 +53,6 @@ import com.wireguard.config.Config
 import com.wireguard.config.Interface
 import com.wireguard.config.Peer
 import kotlinx.coroutines.launch
-import org.intellij.lang.annotations.JdkConstants
 
 class MainActivity : ComponentActivity() {
     private var vpnService: VpnConnectionService? = null
@@ -158,28 +170,148 @@ fun VlastasVPNApp(
     onDisconnect: () -> Unit,
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
-    var showModalSheet by remember { mutableStateOf(false) }
+    var showDialog by remember { mutableStateOf(false) }
     Scaffold(
         bottomBar = {
             ButtonBar(
-                connectionStatus, requestConnect, onDisconnect, { showModalSheet = true }
+                connectionStatus, requestConnect, onDisconnect, { showDialog = true }
             )
         }) { paddingValues ->
         Box(modifier = Modifier.padding(paddingValues)) {
-            if (showModalSheet) {
-                ModalBottomSheet(onDismissRequest = { showModalSheet = false }) {
-                    Column() {
-                        Text("test")
-                        Text("test")
-                        Text("test")
-                        Text("test")
-                        Text("test")
-                        Text("test")
+            if (showDialog) {
+                Dialog(
+                    onDismissRequest = { showDialog = false },
+                    properties = DialogProperties(usePlatformDefaultWidth = false)
+                ) {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = MaterialTheme.colorScheme.surface,
+                    ) {
+
+                        val dummyServers = listOf(
+                            Server(
+                                name = "Frankfurt #1",
+                                country = "Germany",
+                                host = "de1.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Frankfurt #2",
+                                country = "Germany",
+                                host = "de2.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Berlin #1",
+                                country = "Germany",
+                                host = "de3.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Prague #1",
+                                country = "Czech Republic",
+                                host = "cz1.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Prague #2",
+                                country = "Czech Republic",
+                                host = "cz2.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Amsterdam #1",
+                                country = "Netherlands",
+                                host = "nl1.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Amsterdam #2",
+                                country = "Netherlands",
+                                host = "nl2.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Stockholm #1",
+                                country = "Sweden",
+                                host = "se1.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Zurich #1",
+                                country = "Switzerland",
+                                host = "ch1.vlastas.cc"
+                            ),
+                            Server(
+                                name = "Vienna #1",
+                                country = "Austria",
+                                host = "at1.vlastas.cc"
+                            ),
+                        )
+
+                        val dummyCountries = dummyServers.map { it.country }.distinct()
+                        LocationPickerContent(dummyCountries, dummyServers) { }
+
+
                     }
                 }
             }
         }
 
+    }
+}
+
+data class Server(val name: String, val country: String, val host: String)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LocationPickerContent(
+    countries: List<String>,
+    servers: List<Server>,
+    onServerSelected: (Server) -> Unit,
+) {
+    var selectedCountry by remember { mutableStateOf(countries.firstOrNull() ?: "") }
+    var expanded by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier
+        .fillMaxSize()
+        .padding(16.dp)) {
+
+        ExposedDropdownMenuBox(
+            expanded = expanded,
+            onExpandedChange = { expanded = it }
+        ) {
+            TextField(
+                value = selectedCountry,
+                onValueChange = {},
+                readOnly = true,
+                label = { Text("Country") },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                modifier = Modifier
+                    .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                    .fillMaxWidth()
+            )
+            ExposedDropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false }
+            ) {
+                countries.forEach { country ->
+                    DropdownMenuItem(
+                        text = { Text(country) },
+                        onClick = {
+                            selectedCountry = country
+                            expanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        val filteredServers = servers.filter { it.country == selectedCountry }
+
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            items(filteredServers) { server ->
+                ListItem(
+                    headlineContent = { Text(server.name) },
+                    supportingContent = { Text(server.host) },
+                    modifier = Modifier.clickable() { onServerSelected(server) }
+                )
+            }
+        }
     }
 }
 
@@ -195,7 +327,7 @@ fun ButtonBar(
     connectionStatus: ConnectionStatus,
     requestConnect: () -> Unit,
     onDisconnect: () -> Unit,
-    showModalSheet: () -> Unit,
+    showDialog: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -203,7 +335,7 @@ fun ButtonBar(
             .padding(16.dp, bottom = 64.dp)
             .fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Button(onClick = showModalSheet) { Text("Change location") }
+        Button(onClick = showDialog) { Text("Change location") }
         Button(
             onClick = when (connectionStatus) {
                 ConnectionStatus.Connected -> onDisconnect
