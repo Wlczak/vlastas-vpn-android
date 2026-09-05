@@ -11,6 +11,4 @@ class LocationService : Service(){
     inner class LocalBinder : Binder() {
         fun getService(): LocationService = this@LocationService
     }
-
-
 }
