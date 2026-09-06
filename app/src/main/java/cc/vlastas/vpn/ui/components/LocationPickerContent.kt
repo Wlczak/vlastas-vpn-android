@@ -24,16 +24,26 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import cc.vlastas.vpn.Server
+import cc.vlastas.vpn.data.MullvadServerLocation
+import cc.vlastas.vpn.data.ServerCountry
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocationPickerContent(
-    countries: List<String>,
-    servers: List<Server>,
-    onServerSelected: (Server) -> Unit,
+    servers: List<MullvadServerLocation>,
+    countries: HashMap<String, ServerCountry>,
+    onServerSelected: (MullvadServerLocation) -> Unit,
 ) {
-    var selectedCountry by remember { mutableStateOf(countries.firstOrNull() ?: "") }
+    var selectedServer by remember {
+        mutableStateOf(
+            servers.firstOrNull() ?: MullvadServerLocation.getEmptyServerLocation()
+        )
+    }
+    var selectedCountry by remember {
+        mutableStateOf(
+            ServerCountry.getEmptyServerCountry()
+        )
+    }
     var expanded by remember { mutableStateOf(false) }
 
     Column(
@@ -45,7 +55,7 @@ fun LocationPickerContent(
         ExposedDropdownMenuBox(
             expanded = expanded, onExpandedChange = { expanded = it }) {
             TextField(
-                value = selectedCountry,
+                value = selectedCountry.countryName,
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Country") },
@@ -56,24 +66,26 @@ fun LocationPickerContent(
             )
             ExposedDropdownMenu(
                 expanded = expanded, onDismissRequest = { expanded = false }) {
-                countries.forEach { country ->
-                    DropdownMenuItem(text = { Text(country) }, onClick = {
-                        selectedCountry = country
-                        expanded = false
-                    })
+                countries.values.sortedBy { it.countryName }.forEach { country ->
+                    DropdownMenuItem(
+                        text = { Text(country.countryName) },
+                        onClick = {
+                            selectedCountry = country
+                            expanded = false
+                        })
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        val filteredServers = servers.filter { it.country == selectedCountry }
+        val filteredServers = servers.filter { it.countryCode == selectedCountry.countryCode }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(filteredServers) { server ->
                 ListItem(
-                    headlineContent = { Text(server.name) },
-                    supportingContent = { Text(server.host) },
+                    headlineContent = { Text(server.cityName) },
+                    supportingContent = { Text(server.hostname) },
                     modifier = Modifier.clickable() { onServerSelected(server) })
             }
         }
