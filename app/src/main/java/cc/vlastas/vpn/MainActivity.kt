@@ -11,8 +11,10 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import cc.vlastas.vpn.data.MullvadServerLocation
 import cc.vlastas.vpn.services.ConnectionStatus
 import cc.vlastas.vpn.services.LocationService
 import cc.vlastas.vpn.services.VpnConnectionService
@@ -117,12 +119,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        var currentLocation = MullvadServerLocation.getEmptyServerLocation()
         enableEdgeToEdge()
         setContent {
             VlastasVPNTheme {
                 VpnMainScreen(
                     connectionStatus = connectionStatus,
                     requestConnect = { requestConnect() },
+                    onChangeLocation = {
+                        currentLocation = it
+                        print("Changed location to " + it.hostname)
+                    },
                     onDisconnect = { vpnService?.onDisconect()?.let { connectionStatus = it } })
             }
         }

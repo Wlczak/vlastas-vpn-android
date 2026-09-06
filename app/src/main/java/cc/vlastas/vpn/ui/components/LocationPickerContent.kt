@@ -15,6 +15,7 @@ import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -23,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import cc.vlastas.vpn.data.MullvadServerLocation
 import cc.vlastas.vpn.data.ServerCountry
@@ -32,7 +34,8 @@ import cc.vlastas.vpn.data.ServerCountry
 fun LocationPickerContent(
     servers: List<MullvadServerLocation>,
     countries: HashMap<String, ServerCountry>,
-    onServerSelected: (MullvadServerLocation) -> Unit,
+    onChangeLocation: (MullvadServerLocation) -> Unit,
+    onDismissDialog: () -> Unit
 ) {
     var selectedServer by remember {
         mutableStateOf(
@@ -67,12 +70,10 @@ fun LocationPickerContent(
             ExposedDropdownMenu(
                 expanded = expanded, onDismissRequest = { expanded = false }) {
                 countries.values.sortedBy { it.countryName }.forEach { country ->
-                    DropdownMenuItem(
-                        text = { Text(country.countryName) },
-                        onClick = {
-                            selectedCountry = country
-                            expanded = false
-                        })
+                    DropdownMenuItem(text = { Text(country.countryName) }, onClick = {
+                        selectedCountry = country
+                        expanded = false
+                    })
                 }
             }
         }
@@ -84,9 +85,19 @@ fun LocationPickerContent(
         LazyColumn(modifier = Modifier.fillMaxSize()) {
             items(filteredServers) { server ->
                 ListItem(
-                    headlineContent = { Text(server.cityName) },
+                    headlineContent = {
+                        if (selectedServer == server) {
+                            Text(server.cityName + " (selected)")
+                        } else {
+                            Text(server.cityName)
+                        }
+                    },
                     supportingContent = { Text(server.hostname) },
-                    modifier = Modifier.clickable() { onServerSelected(server) })
+                    modifier = Modifier.clickable {
+                        onChangeLocation(server)
+                        selectedServer = server
+                        onDismissDialog()
+                    })
             }
         }
     }

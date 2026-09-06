@@ -32,6 +32,7 @@ fun VpnMainScreen(
     connectionStatus: ConnectionStatus,
     requestConnect: () -> Unit,
     onDisconnect: () -> Unit,
+    onChangeLocation: (MullvadServerLocation) -> Unit,
 ) {
     var currentDestination by rememberSaveable { mutableStateOf(AppDestinations.HOME) }
     var showDialog by remember { mutableStateOf(false) }
@@ -80,7 +81,7 @@ fun VpnMainScreen(
                         when {
                             loading -> CircularProgressIndicator()
                             error != null -> Text(error!!)
-                            else -> LocationPickerContent(servers, countries) { }
+                            else -> LocationPickerContent(servers, countries, onChangeLocation, onDismissDialog = {showDialog = false})
                         }
                         //LocationPickerContent(servers) { }
                     }
