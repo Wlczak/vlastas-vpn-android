@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
+import cc.vlastas.vpn.data.ApiClient
 import cc.vlastas.vpn.data.MullvadServerLocation
 import cc.vlastas.vpn.services.ConnectionStatus
 import cc.vlastas.vpn.services.LocationService
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
                     onChangeLocation = {
                         currentLocation = it
                         print("Changed location to " + it.hostname)
+                        ApiClient.vpnApi.
                     },
                     onDisconnect = { vpnService?.onDisconect()?.let { connectionStatus = it } })
             }

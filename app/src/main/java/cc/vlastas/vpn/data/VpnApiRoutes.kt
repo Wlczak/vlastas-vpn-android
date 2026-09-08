@@ -2,10 +2,14 @@ package cc.vlastas.vpn.data
 
 import com.google.gson.annotations.SerializedName
 import retrofit2.http.GET
+import retrofit2.http.POST
 
 interface VpnApiRoutes {
     @GET("getLocationList")
     suspend fun getLocationList(): List<MullvadServerLocation>
+
+    @POST("setLocation")
+    suspend fun setServerLocation(val): MullvadServerLocation
 }
 
 data class ServerCountry(
