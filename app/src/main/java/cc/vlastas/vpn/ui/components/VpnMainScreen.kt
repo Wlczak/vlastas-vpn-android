@@ -13,9 +13,11 @@ import androidx.compose.ui.window.DialogProperties
 import cc.vlastas.vpn.data.*
 import cc.vlastas.vpn.model.ScreenState
 import cc.vlastas.vpn.model.VpnViewModel
+import cc.vlastas.vpn.tunnel.TunnelPhase
+import cc.vlastas.vpn.tunnel.TunnelState
 
 @Composable
-fun VpnMainScreen(state: ScreenState, model: VpnViewModel) {
+fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit) {
     var name by remember { mutableStateOf("Android phone") }
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -23,7 +25,12 @@ fun VpnMainScreen(state: ScreenState, model: VpnViewModel) {
             if (state.busy || state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             state.notice?.let { Text(it) }
-            Button(onClick = {}, enabled = false) { Text("Connect") }
+            Text("Phone tunnel: ${tunnel.phase}")
+            tunnel.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            if (tunnel.phase != TunnelPhase.Disconnected) Button(onClick = model::disconnect, enabled = !state.busy) { Text("Disconnect") }
+            else Button(onClick = requestConnect, enabled = !state.busy && !state.needsSignIn && state.snapshot?.device?.let { device -> state.snapshot.groups.any { it.id == device.groupId && it.ready } } == true) { Text("Connect") }
+            Text("Tunnel readiness does not verify internet access.")
+
             if (state.needsSignIn) {
                 SignInPanel(state.origin, state.account?.username.orEmpty(), !state.busy && !state.loading, model::signIn)
                 Text("Create an account or reset your password in the web interface.")

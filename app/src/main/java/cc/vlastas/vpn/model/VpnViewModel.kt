@@ -7,6 +7,10 @@ import androidx.lifecycle.viewModelScope
 import cc.vlastas.vpn.BuildConfig
 import cc.vlastas.vpn.VpnApplication
 import cc.vlastas.vpn.data.*
+import cc.vlastas.vpn.services.VpnConnectionService
+import cc.vlastas.vpn.tunnel.TunnelPhase
+import com.wireguard.config.BadConfigException
+import cc.vlastas.vpn.tunnel.buildTunnelConfig
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +32,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = app.repository
     private val mutable = MutableStateFlow(ScreenState())
     val state = mutable.asStateFlow()
+    val tunnel = app.tunnel.state
     private val mutex = Mutex()
     private var polling: Job? = null
 
@@ -44,6 +49,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(error = when (error) {
             is ApiFailure -> error.message
             is IllegalArgumentException -> error.message
+            is BadConfigException -> "The backend returned an invalid WireGuard configuration. Check its public endpoint, key and MTU."
             else -> "Could not reach the backend or read local identity storage. Check your connection and retry."
         }, needsSignIn = it.needsSignIn || (error is ApiFailure && error.status == 401)) }
     }
@@ -88,21 +94,50 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun signIn(origin: String, username: String, password: String) = perform {
         val normalized = normalizeOrigin(origin, BuildConfig.DEBUG)
+        val previous = withContext(Dispatchers.IO) { repository.session() }
+        require(tunnel.value.phase == TunnelPhase.Disconnected || (previous?.origin == normalized && previous.account.username == username.trim())) {
+            "Disconnect before switching backend or account"
+        }
         withContext(Dispatchers.IO) { repository.signIn(normalized, username.trim(), password) }
+        val authenticated = withContext(Dispatchers.IO) { repository.session() }
+        if (previous?.account?.id != authenticated?.account?.id && tunnel.value.phase != TunnelPhase.Disconnected) {
+            app.tunnel.disconnect()
+        }
         mutable.update { it.copy(origin = normalized, needsSignIn = false, snapshot = null, catalog = null, pool = null) }
         refreshInternal()
     }
 
     fun signOut() = perform {
+        app.tunnel.disconnect()
+        require(tunnel.value.phase == TunnelPhase.Disconnected) { "Disconnect the VPN before signing out" }
         val revoked = withContext(Dispatchers.IO) { repository.signOut() }
         mutable.update { ScreenState(origin = it.origin, loading = false, notice = if (revoked) "Signed out. This phone's enrollment is retained." else
             "Signed out locally. The token could not be revoked; revoke Android companion in the web UI's personal tokens.") }
     }
 
     fun enroll(name: String, replace: Boolean) = perform {
+        if (replace) {
+            app.tunnel.disconnect()
+            require(tunnel.value.phase == TunnelPhase.Disconnected) { "Disconnect before re-enrolling" }
+        }
         withContext(Dispatchers.IO) { repository.enroll(name, replace) }
         refreshInternal()
     }
+
+    fun connectApproved() = perform {
+        refreshInternal()
+        val snapshot = requireNotNull(mutable.value.snapshot)
+        val device = requireNotNull(snapshot.device) { "Register this phone first" }
+        require(snapshot.groups.any { it.id == device.groupId && it.ready }) { "Join a ready connection first" }
+        val config = buildTunnelConfig(snapshot.server, device, requireNotNull(snapshot.identity))
+        app.tunnel.request(config)
+        try {
+            app.startForegroundService(Intent(app, VpnConnectionService::class.java).setAction(VpnConnectionService.ACTION_CONNECT))
+        } catch (_: Exception) {
+            app.tunnel.fail("Could not start the VPN service; keep the app open and retry")
+        }
+    }
+    fun disconnect() = perform { app.tunnel.disconnect() }
 
     private fun mutate(block: suspend (Snapshot) -> Unit) = perform {
         refreshInternal()
