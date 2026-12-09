@@ -70,6 +70,12 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(state.needsSignIn) {
                 if (state.needsSignIn) page = "home"
             }
+            LaunchedEffect(state.locationRecovery) {
+                if (state.locationRecovery != null) page = "location-recovery"
+            }
+            LaunchedEffect(state.locationApplied) {
+                if (page == "location-recovery" && state.locationRecovery == null) page = "home"
+            }
             VlastasVPNTheme {
                 if (page == "settings") SettingsScreen(updateState, updates::setIncludePrereleases, updates::check,
                     updates::download, ::installUpdate, onBack = { page = "home" },
@@ -78,7 +84,14 @@ class MainActivity : ComponentActivity() {
                     backend = state.origin, signingOut = state.busy, onSignOut = model::signOut)
                 else VpnMainScreen(state, tunnel, model, ::requestConnect,
                     onSettings = { page = "settings" }, updateAvailable = updateState.available != null,
-                    advanced = page == "details" && !state.needsSignIn, onBack = { page = "settings" })
+                    advanced = (page == "details" || page == "location-recovery") && !state.needsSignIn,
+                    recoveringLocation = page == "location-recovery",
+                    onBack = {
+                        if (page == "location-recovery") {
+                            model.closeLocationRecovery()
+                            page = "home"
+                        } else page = "settings"
+                    })
             }
         }
     }

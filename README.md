@@ -50,6 +50,10 @@ Implementation is not a claim of live Mullvad acceptance. The device/network che
 
 The app saves the preference for this account and backend. It reuses a ready connection that matches the preference. If none matches and a credential is free, the app requests a connection to the selected server, a random relay in the selected country, or a German relay for **Any location**. Saving a new preference while connected tries to move this phone without changing other devices’ routes.
 
+If the app cannot apply the preferred location, it opens **Shared connections**. From there you can use the management actions available to your account, then retry the preference.
+
+Manually disconnecting, including from the VPN notification, detaches this phone from its group. A backend with `POST /devices/{id}/disconnect` queues deletion when no devices are assigned to that group. Older backends detach the phone and release unused groups through their normal idle cleanup.
+
 The home screen shows the phone tunnel and its active relay. For backend readiness, operations, device controls and manual group management, open **Settings → Connection details**. Leaving a connection keeps the phone registered and its tunnel open, but removes its upstream route. A location change or device move keeps the phone's WireGuard key, address and endpoint.
 
 The tunnel stays active with the screen closed. After reboot or process loss, open the app and connect manually. Always-on/lockdown integration, split tunneling and automatic restoration are not included. IPv6 is blocked while the IPv4 full tunnel is active; this is not a system-wide kill switch after disconnection.

@@ -15,14 +15,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 data class ScreenState(
     val origin: String = "", val account: Account? = null, val needsSignIn: Boolean = true,
     val loading: Boolean = true, val busy: Boolean = false, val snapshot: Snapshot? = null,
     val catalog: Catalog? = null, val pool: CredentialPool? = null,
-    val error: String? = null, val notice: String? = null,
+    val error: String? = null, val notice: String? = null, val locationRecovery: String? = null,
+    val locationApplied: Int = 0,
 ) {
     val pending: Boolean get() = snapshot?.operations?.any { !it.terminal } == true || snapshot?.groups?.any { it.pending } == true
 }
@@ -33,7 +33,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     private val mutable = MutableStateFlow(ScreenState())
     val state = mutable.asStateFlow()
     val tunnel = app.tunnel.state
-    private val mutex = Mutex()
+    private val mutex = app.managementMutex
     private var polling: Job? = null
 
     init {
@@ -125,8 +125,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectApproved() = perform {
-        refreshInternal()
-        val snapshot = assignPreferredLocation(requireNotNull(mutable.value.snapshot))
+        checkLocationAssignment()?.let { startTunnel(it) }
+    }
+
+    private fun startTunnel(snapshot: Snapshot) {
         val device = requireNotNull(snapshot.device)
         val config = buildTunnelConfig(snapshot.server, device, requireNotNull(snapshot.identity))
         app.tunnel.request(config)
@@ -139,11 +141,30 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     fun saveLocationPreference(preference: LocationPreference) = perform {
         withContext(Dispatchers.IO) { repository.saveLocationPreference(preference) }
         mutable.update { it.copy(snapshot = it.snapshot?.copy(preference = preference)) }
-        if (tunnel.value.phase == TunnelPhase.Connected) {
+        if (tunnel.value.phase == TunnelPhase.Connected) checkLocationAssignment()
+        else mutable.update { it.copy(locationRecovery = null) }
+    }
+
+    private suspend fun checkLocationAssignment(): Snapshot? {
+        mutable.update { it.copy(locationRecovery = null) }
+        return try {
             refreshInternal()
-            assignPreferredLocation(requireNotNull(mutable.value.snapshot))
+            assignPreferredLocation(requireNotNull(mutable.value.snapshot)).also {
+                mutable.update { it.copy(locationApplied = it.locationApplied + 1) }
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            report(error)
+            mutable.update {
+                it.copy(locationRecovery = if (it.needsSignIn || it.snapshot?.device == null) null else it.error)
+            }
+            null
         }
     }
+
+    fun retryConnectedLocation() = perform { checkLocationAssignment() }
+    fun closeLocationRecovery() { mutable.update { it.copy(locationRecovery = null) } }
 
     private suspend fun assignPreferredLocation(snapshot: Snapshot): Snapshot {
         val device = requireNotNull(snapshot.device) { "Register this phone first" }
@@ -214,7 +235,10 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         require(operation.phase == "completed") { operation.error.ifBlank { "The connection change failed." } }
     }
 
-    fun disconnect() = perform { app.tunnel.disconnect() }
+    fun disconnect() = perform {
+        app.disconnectManually()
+        if (!mutable.value.needsSignIn) refreshInternal()
+    }
 
     private fun mutate(block: suspend (Snapshot) -> Unit) = perform {
         refreshInternal()

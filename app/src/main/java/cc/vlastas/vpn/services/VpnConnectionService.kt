@@ -12,6 +12,7 @@ import cc.vlastas.vpn.VpnApplication
 import cc.vlastas.vpn.tunnel.TunnelPhase
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.withLock
 
 /** Started foreground owner: activity unbinding cannot destroy the active tunnel. */
 class VpnConnectionService : Service() {
@@ -22,9 +23,16 @@ class VpnConnectionService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_DISCONNECT) {
-            scope.launch {
-                app.tunnel.disconnect()
-                if (app.tunnel.state.value.phase == TunnelPhase.Disconnected) stopSelf()
+            // The service can stop as soon as the tunnel is down. Let the detach finish in app scope.
+            val application = app
+            application.appScope.launch {
+                try {
+                    application.managementMutex.withLock { application.disconnectManually() }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    application.tunnel.fail("VPN disconnected. Could not detach this phone from its shared connection.")
+                }
             }
             return START_NOT_STICKY
         }

@@ -31,7 +31,7 @@ private data class Confirmation(val title: String, val message: String, val acti
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit, onSettings: () -> Unit = {}, updateAvailable: Boolean = false, advanced: Boolean = false, onBack: () -> Unit = {}) {
+fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit, onSettings: () -> Unit = {}, updateAvailable: Boolean = false, advanced: Boolean = false, recoveringLocation: Boolean = false, onBack: () -> Unit = {}) {
     var showPreferences by rememberSaveable { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<Confirmation?>(null) }
     var showRelays by remember { mutableStateOf(false) }
@@ -51,6 +51,7 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
     Scaffold(topBar = {
         val title = when {
             picking -> "Choose location"
+            recoveringLocation -> "Shared connections"
             advanced -> "Connection details"
             else -> "Vlasta’s VPN"
         }
@@ -76,7 +77,8 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
         } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
             if (state.loading || state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.error?.let { MessageCard(it, true, model::dismissMessage) }
+            state.error?.takeUnless { recoveringLocation && it == state.locationRecovery }
+                ?.let { MessageCard(it, true, model::dismissMessage) }
             state.notice?.let { MessageCard(it, false, model::dismissMessage) }
             tunnel.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.needsSignIn) {
@@ -145,21 +147,33 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
                         modifier = Modifier.fillMaxWidth()) { Text("Disconnect") }
                 }
             } else {
-                Text("${state.account?.username.orEmpty()} · ${state.origin}", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = model::refresh, enabled = enabled) { Text("Refresh") }
-                    TextButton(onClick = { confirm("Sign out?", "Disconnect this phone and revoke this app's access token. The device enrollment will be retained.", model::signOut) }, enabled = !state.busy) { Text("Sign out") }
+                if (recoveringLocation) {
+                    Text("Preferred location: ${snapshot.preference.title}", style = MaterialTheme.typography.titleLarge)
+                    state.locationRecovery?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Text("Manage a shared connection below, or go back to choose another location.")
+                    Button(
+                        onClick = {
+                            if (tunnel.phase == TunnelPhase.Connected) model.retryConnectedLocation() else requestConnect()
+                        },
+                        enabled = enabled && !state.pending
+                    ) { Text("Retry preferred location") }
+                } else {
+                    Text("${state.account?.username.orEmpty()} · ${state.origin}", style = MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = model::refresh, enabled = enabled) { Text("Refresh") }
+                        TextButton(onClick = { confirm("Sign out?", "Disconnect this phone and revoke this app's access token. The device enrollment will be retained.", model::signOut) }, enabled = !state.busy) { Text("Sign out") }
+                    }
+                    if (device != null) {
+                        Text(device.name.ifBlank { "This phone" }, style = MaterialTheme.typography.titleLarge)
+                        Text("VPN address: ${device.address}")
+                        var rename by remember(device.id, device.name) { mutableStateOf(device.name) }
+                        OutlinedTextField(rename, { rename = it }, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { model.rename(rename) }, enabled = enabled && rename.isNotBlank() && rename.trim() != device.name) { Text("Rename") }
+                        if (device.groupId.isBlank()) Text("Choose a ready connection. If an unused connection was cleaned up, your phone remains registered and needs a new assignment.")
+                        else OutlinedButton(onClick = { confirm("Leave connection?", "This phone's existing traffic will drain before it becomes unassigned. Its tunnel stays open but will have no internet route.") { model.move("") } }, enabled = enabled && !state.pending) { Text("Leave connection") }
+                    }
                 }
-                if (device != null) {
-                    Text(device.name.ifBlank { "This phone" }, style = MaterialTheme.typography.titleLarge)
-                    Text("VPN address: ${device.address}")
-                    var rename by remember(device.id, device.name) { mutableStateOf(device.name) }
-                    OutlinedTextField(rename, { rename = it }, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { model.rename(rename) }, enabled = enabled && rename.isNotBlank() && rename.trim() != device.name) { Text("Rename") }
-                    if (device.groupId.isBlank()) Text("Choose a ready connection. If an unused connection was cleaned up, your phone remains registered and needs a new assignment.")
-                    else OutlinedButton(onClick = { confirm("Leave connection?", "This phone's existing traffic will drain before it becomes unassigned. Its tunnel stays open but will have no internet route.") { model.move("") } }, enabled = enabled && !state.pending) { Text("Leave connection") }
-                }
-                Text("Shared connections", style = MaterialTheme.typography.titleLarge)
+                if (!recoveringLocation) Text("Shared connections", style = MaterialTheme.typography.titleLarge)
                 Button(onClick = { chooseRelay(null) }, enabled = enabled && !state.pending) { Text("Create connection") }
                 if (snapshot.groups.isEmpty()) Text("No connections exist yet. Create one, or ask an administrator to configure the credential pool in the web interface.")
                 snapshot.groups.forEach { group ->

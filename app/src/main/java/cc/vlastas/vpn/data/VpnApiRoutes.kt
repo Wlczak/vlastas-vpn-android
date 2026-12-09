@@ -45,6 +45,7 @@ interface VpnApiRoutes {
     @POST("devices") suspend fun register(@Body request: RegisterDevice): Device
     @PATCH("devices/{id}") suspend fun rename(@Path("id") id: String, @Body request: RenameDevice)
     @POST("devices/{id}/group") suspend fun move(@Path("id") id: String, @Body request: MoveDevice): Operation
+    @POST("devices/{id}/disconnect") suspend fun disconnect(@Path("id") id: String): Operation
     @GET("groups") suspend fun groups(): List<Group>
     @GET("locations") suspend fun locations(): Catalog
     @GET("credential-pool") suspend fun pool(): CredentialPool

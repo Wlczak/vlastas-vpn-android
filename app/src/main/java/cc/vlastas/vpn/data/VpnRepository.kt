@@ -113,6 +113,17 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
         return operation
     }
     suspend fun move(deviceId: String, groupId: String) = remember(api().move(deviceId, MoveDevice(groupId)))
+    suspend fun detachOnDisconnect(device: Device): Operation {
+        val api = api()
+        val operation = try {
+            api.disconnect(device.id)
+        } catch (error: retrofit2.HttpException) {
+            if (error.code() != 404) throw error
+            // Older servers can detach this phone and let their idle cleanup release the group.
+            api.move(device.id, MoveDevice(""))
+        }
+        return remember(operation)
+    }
     suspend fun catalog() = api().locations()
     fun saveLocationPreference(preference: LocationPreference) = saveProfile(profile().copy(locationPreference = preference))
     suspend fun operation(id: String) = api().operation(id)
