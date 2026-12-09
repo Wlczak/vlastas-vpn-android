@@ -7,7 +7,9 @@ import androidx.core.content.FileProvider
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import cc.vlastas.vpn.updates.UpdateViewModel
+import cc.vlastas.vpn.ui.components.AccountSettingsScreen
 import cc.vlastas.vpn.ui.components.SettingsScreen
+import cc.vlastas.vpn.ui.components.UpdateSettingsScreen
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -77,21 +79,40 @@ class MainActivity : ComponentActivity() {
                 if (page == "location-recovery" && state.locationRecovery == null) page = "home"
             }
             VlastasVPNTheme {
-                if (page == "settings") SettingsScreen(updateState, updates::setIncludePrereleases, updates::check,
-                    updates::download, ::installUpdate, onBack = { page = "home" },
-                    onConnectionDetails = { page = "details" },
-                    accountName = state.account?.username.orEmpty(), deviceName = state.snapshot?.device?.name.orEmpty(),
-                    backend = state.origin, signingOut = state.busy, onSignOut = model::signOut)
-                else VpnMainScreen(state, tunnel, model, ::requestConnect,
-                    onSettings = { page = "settings" }, updateAvailable = updateState.available != null,
-                    advanced = (page == "details" || page == "location-recovery") && !state.needsSignIn,
-                    recoveringLocation = page == "location-recovery",
-                    onBack = {
-                        if (page == "location-recovery") {
-                            model.closeLocationRecovery()
+                when (page) {
+                    "settings" -> SettingsScreen(
+                        updateAvailable = updateState.available != null,
+                        onAccount = { page = "account" },
+                        onUpdates = { page = "updates" },
+                        onConnectionDetails = { page = "details" },
+                        onBack = { page = "home" },
+                    )
+                    "account" -> AccountSettingsScreen(
+                        accountName = state.account?.username.orEmpty(),
+                        deviceName = state.snapshot?.device?.name.orEmpty(),
+                        backend = state.origin,
+                        signingOut = state.busy,
+                        onSignOut = {
+                            model.signOut()
                             page = "home"
-                        } else page = "settings"
-                    })
+                        },
+                        onBack = { page = "settings" },
+                    )
+                    "updates" -> UpdateSettingsScreen(
+                        updateState, updates::setIncludePrereleases, updates::check,
+                        updates::download, ::installUpdate, onBack = { page = "settings" },
+                    )
+                    else -> VpnMainScreen(state, tunnel, model, ::requestConnect,
+                        onSettings = { page = "settings" }, updateAvailable = updateState.available != null,
+                        advanced = (page == "details" || page == "location-recovery") && !state.needsSignIn,
+                        recoveringLocation = page == "location-recovery",
+                        onBack = {
+                            if (page == "location-recovery") {
+                                model.closeLocationRecovery()
+                                page = "home"
+                            } else page = "settings"
+                        })
+                }
             }
         }
     }
