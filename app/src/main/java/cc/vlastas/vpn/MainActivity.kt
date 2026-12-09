@@ -1,5 +1,13 @@
 package cc.vlastas.vpn
 
+import android.content.Intent
+import androidx.core.net.toUri
+import android.provider.Settings
+import androidx.core.content.FileProvider
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import cc.vlastas.vpn.updates.UpdateViewModel
+import cc.vlastas.vpn.ui.components.SettingsScreen
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -15,6 +23,29 @@ import cc.vlastas.vpn.ui.theme.VlastasVPNTheme
 import com.wireguard.android.backend.GoBackend
 
 class MainActivity : ComponentActivity() {
+    private val updates by lazy { ViewModelProvider(this)[UpdateViewModel::class.java] }
+    private val installPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        if (packageManager.canRequestPackageInstalls()) installUpdate()
+        else updates.reportInstallError("Installation permission was not granted. Tap Install update to retry.")
+    }
+    private fun installUpdate() {
+        val file = updates.state.value.ready ?: return
+        try {
+            if (!file.isFile) {
+                updates.reportInstallError("The cached update was removed. Download it again by checking for updates.")
+                return
+            }
+            if (!packageManager.canRequestPackageInstalls()) {
+                installPermission.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()))
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", file)
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (error: Exception) {
+            updates.reportInstallError(error.message ?: "Unable to open the Android installer.")
+        }
+    }
     private val model by lazy { ViewModelProvider(this)[VpnViewModel::class.java] }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.connectApproved() }
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -34,9 +65,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state = model.state.collectAsStateWithLifecycle().value
             val tunnel = model.tunnel.collectAsStateWithLifecycle().value
-            VlastasVPNTheme { VpnMainScreen(state, tunnel, model, ::requestConnect) }
+            val updateState = updates.state.collectAsStateWithLifecycle().value
+            var showSettings by rememberSaveable { mutableStateOf(false) }
+            VlastasVPNTheme {
+                if (showSettings) SettingsScreen(updateState, updates::setIncludePrereleases, updates::check,
+                    updates::download, ::installUpdate, onBack = { showSettings = false })
+                else VpnMainScreen(state, tunnel, model, ::requestConnect,
+                    onSettings = { showSettings = true }, updateAvailable = updateState.available != null)
+            }
         }
     }
-    override fun onStart() { super.onStart(); model.setVisible(true) }
+    override fun onStart() { super.onStart(); model.setVisible(true); updates.checkAutomatically() }
     override fun onStop() { model.setVisible(false); super.onStop() }
 }

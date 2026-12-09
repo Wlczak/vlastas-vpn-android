@@ -19,7 +19,7 @@ import cc.vlastas.vpn.tunnel.TunnelState
 private data class Confirmation(val title: String, val message: String, val action: () -> Unit)
 
 @Composable
-fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit) {
+fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit, onSettings: () -> Unit = {}, updateAvailable: Boolean = false) {
     var confirmation by remember { mutableStateOf<Confirmation?>(null) }
     var showRelays by remember { mutableStateOf(false) }
     var relayTarget by remember { mutableStateOf<String?>(null) }
@@ -33,6 +33,7 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Vlasta's VPN", style = MaterialTheme.typography.headlineMedium)
+            TextButton(onClick = onSettings) { Text(if (updateAvailable) "Settings · Update available" else "Settings") }
             if (state.loading || state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.error?.let { MessageCard(it, true, model::dismissMessage) }
             state.notice?.let { MessageCard(it, false, model::dismissMessage) }
