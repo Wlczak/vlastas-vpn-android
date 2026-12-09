@@ -85,4 +85,32 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
             identity?.registered == true && device == null)
     }
 
+    suspend fun enroll(name: String, replace: Boolean = false) {
+        require(name.isNotBlank()) { "Enter a device name" }
+        val current = profile()
+        var identity = current.identity
+        if (replace || identity == null) {
+            val pair = KeyPair()
+            identity = Identity(pair.privateKey.toBase64(), pair.publicKey.toBase64())
+            saveProfile(current.copy(identity = identity)) // Commit before any registration request.
+        }
+        val api = api()
+        val existing = api.devices().firstOrNull { it.publicKey == identity.publicKey && it.ownerId == session()?.account?.id }
+        if (existing != null) {
+            saveProfile(profile().copy(identity = identity.copy(deviceId = existing.id, registered = true)))
+            return
+        }
+        require(!identity.registered) { "This registration was revoked. Explicitly re-enroll this phone to create a new identity." }
+        val device = api.register(RegisterDevice(name.trim(), identity.publicKey))
+        saveProfile(profile().copy(identity = identity.copy(deviceId = device.id, registered = true)))
+    }
+
+    private fun remember(operation: Operation): Operation {
+        require(operation.id.isNotBlank()) { "Backend omitted the operation ID; refresh before retrying" }
+        val profile = profile()
+        saveProfile(profile.copy(pending = (profile.pending + operation.id).distinct()))
+        return operation
+    }
+    suspend fun move(deviceId: String, groupId: String) = remember(api().move(deviceId, MoveDevice(groupId)))
+    suspend fun rename(deviceId: String, name: String) { api().rename(deviceId, RenameDevice(name.trim())) }
 }

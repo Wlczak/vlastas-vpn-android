@@ -32,6 +32,30 @@ fun VpnMainScreen(state: ScreenState, model: VpnViewModel) {
                 Text("Signed in as ${state.account?.username} at ${state.origin}")
                 TextButton(onClick = model::signOut, enabled = !state.busy) { Text("Sign out") }
                 OutlinedButton(onClick = model::refresh, enabled = !state.busy) { Text("Refresh") }
+                val snapshot = state.snapshot
+                val device = snapshot?.device
+                if (snapshot != null && device == null) {
+                    Text("Register this phone. Its private key stays encrypted locally.")
+                    if (snapshot.enrollmentMissing) Text("Registration was removed. Re-enrollment creates a new key and address; revoke old records in the web UI.")
+                    OutlinedTextField(name, { name = it }, label = { Text("Device name") })
+                    var replace by remember { mutableStateOf(false) }
+                    if (snapshot.enrollmentMissing) Row {
+                        Checkbox(replace, { replace = it }); Text("I want to create a new identity")
+                    }
+                    Button(onClick = { model.enroll(name, snapshot.enrollmentMissing) }, enabled = !state.busy && name.isNotBlank() && (!snapshot.enrollmentMissing || replace)) { Text("Register this phone") }
+                }
+                if (device != null) {
+                    Text("${device.name} · ${device.address}")
+                    if (device.groupId.isNotBlank()) OutlinedButton(onClick = { model.move("") }, enabled = !state.busy && !state.pending) { Text("Leave connection") }
+                    Text("Ready shared connections")
+                    if (snapshot.groups.isEmpty()) Text("Create a connection in the web interface first.")
+                    snapshot.groups.forEach { group ->
+                        Text("${group.name}: ${group.pendingPhase.ifBlank { group.phase }}")
+                        if (group.id == device.groupId) Text("This phone's connection")
+                        else Button(onClick = { model.move(group.id) }, enabled = !state.busy && !state.pending && group.ready) { Text("Join ${group.name}") }
+                    }
+                    snapshot.operations.filter { !it.terminal || it.phase == "failed" }.forEach { Text("${it.kind}: ${it.phase} ${it.error}") }
+                }
 
             }
         }

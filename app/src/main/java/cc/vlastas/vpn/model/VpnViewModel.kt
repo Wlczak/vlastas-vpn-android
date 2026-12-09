@@ -99,4 +99,30 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             "Signed out locally. The token could not be revoked; revoke Android companion in the web UI's personal tokens.") }
     }
 
+    fun enroll(name: String, replace: Boolean) = perform {
+        withContext(Dispatchers.IO) { repository.enroll(name, replace) }
+        refreshInternal()
+    }
+
+    private fun mutate(block: suspend (Snapshot) -> Unit) = perform {
+        refreshInternal()
+        val snapshot = requireNotNull(mutable.value.snapshot)
+        try { withContext(Dispatchers.IO) { block(snapshot) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) {
+            // Reconcile on uncertain outcomes. Never replay a POST/DELETE automatically.
+            try { refreshInternal() } catch (cancelled: CancellationException) { throw cancelled } catch (_: Exception) { }
+            throw e
+        }
+        refreshInternal()
+    }
+    fun move(groupId: String) = mutate { snapshot ->
+        val device = requireNotNull(snapshot.device) { "Register this phone first" }
+        if (groupId.isNotBlank()) require(snapshot.groups.any { it.id == groupId && it.ready }) { "The destination is not ready" }
+        repository.move(device.id, groupId)
+    }
+    fun rename(name: String) = mutate { snapshot ->
+        require(name.isNotBlank()) { "Enter a device name" }
+        repository.rename(requireNotNull(snapshot.device).id, name)
+    }
 }

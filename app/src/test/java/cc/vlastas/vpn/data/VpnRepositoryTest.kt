@@ -75,6 +75,78 @@ class VpnRepositoryTest {
         assertEquals("/api/v1/auth/logout", server.takeRequest().path)
     }
 
+    @Test fun registrationReconcilesPublicKeyInsteadOfCreatingDuplicate() = runBlocking {
+        signedIn(identity.copy(deviceId = "", registered = false))
+        response("""[{"id":"d1","owner_id":"u1","public_key":"public-value","address":"10.1.0.2","group_id":"g1"}]""")
+        repository.enroll("Phone")
+        assertEquals("GET", server.takeRequest().method)
+        assertEquals(1, server.requestCount)
+        assertEquals("d1", repository.profile().identity?.deviceId)
+        assertTrue(repository.profile().identity!!.registered)
+    }
+
+    @Test fun registrationSendsOnlyPublicKeyAndReusesPersistedPendingIdentity() = runBlocking {
+        signedIn(identity.copy(deviceId = "", registered = false))
+        response("[]")
+        response("""{"id":"d2","owner_id":"u1","public_key":"public-value","address":"10.1.0.3"}""", 201)
+        repository.enroll("My phone")
+        server.takeRequest()
+        val registration = server.takeRequest()
+        assertEquals("POST", registration.method)
+        val json = registration.body.readUtf8()
+        assertTrue(json.contains("public-value"))
+        assertFalse(json.contains("private"))
+        assertFalse(json.contains("group_id"))
+        assertEquals("private-secret", repository.profile().identity?.privateKey)
+        assertEquals("d2", repository.profile().identity?.deviceId)
+    }
+
+    @Test fun revokedIdentityRequiresExplicitReplacement() = runBlocking {
+        signedIn(); response("[]")
+        try { repository.enroll("Phone"); fail("Must require re-enrollment") }
+        catch (e: IllegalArgumentException) { assertTrue(e.message!!.contains("revoked")) }
+        assertEquals(identity, repository.profile().identity)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun mutationReturnsOperationAndDoesNotOptimisticallyChangeAssignment() = runBlocking {
+        signedIn()
+        response("""{"id":"o1","kind":"move","device_id":"d1","group_id":"g1","target":"g2","phase":"draining","remaining_flows":3}""", 202)
+        val operation = repository.move("d1", "g2")
+        assertFalse(operation.terminal)
+        assertEquals("draining", operation.phase)
+        assertEquals(listOf("o1"), repository.profile().pending)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/devices/d1/group", request.path)
+        assertEquals("""{"group_id":"g2"}""", request.body.readUtf8())
+    }
+
+    @Test fun refreshReconcilesMissingOperationsAndRevokedDevice() = runBlocking {
+        signedIn()
+        vault.value = vault.value.copy(profiles = listOf(repository.profile().copy(pending = listOf("lost-operation"))))
+        snapshotResponses()
+        val snapshot = repository.refresh()
+        assertTrue(snapshot.enrollmentMissing)
+        assertNull(snapshot.device)
+        assertEquals("vpn.example:51821", snapshot.server.publicEndpoint)
+        assertTrue(repository.profile().pending.isEmpty())
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test fun deviceMoveKeepsAddressAndIdentityAndDoesNotReplayPost() = runBlocking {
+        signedIn()
+        snapshotResponses(
+            """[{"id":"d1","owner_id":"u1","public_key":"public-value","address":"10.1.0.2","group_id":"g2"}]""",
+            """[{"id":"g2","name":"Australia","phase":"connected","pending":false}]""",
+            """[{"id":"o1","kind":"move","phase":"completed"}]""",
+        )
+        val snapshot = repository.refresh()
+        assertEquals("g2", snapshot.device?.groupId)
+        assertEquals("10.1.0.2", snapshot.device?.address)
+        assertEquals(identity, snapshot.identity)
+        repeat(5) { assertEquals("GET", server.takeRequest().method) }
+    }
+
     @Test fun signOutClearsOnlyAuthenticationAndRetainsEnrollment() = runBlocking {
         signedIn(); response("", 204)
         assertTrue(repository.signOut())
@@ -105,6 +177,5 @@ class VpnRepositoryTest {
         try { repository.refresh(); fail("Expected backend failure") } catch (_: HttpException) { }
         assertEquals(before, vault.value)
     }
-
 
 }
