@@ -181,6 +181,17 @@ class VpnRepositoryTest {
         assertEquals(before, vault.value)
     }
 
+    @Test fun conflictIsNotReplayed() = runBlocking {
+        signedIn(); response("""{"error":{"message":"another user's device is active"}}""", 409)
+        try { repository.action("g1", "stop"); fail("Expected conflict") }
+        catch (e: HttpException) {
+            val failure = readableFailure(e) as ApiFailure
+            assertEquals(409, failure.status)
+            assertEquals("another user's device is active", failure.message)
+        }
+        assertEquals(1, server.requestCount)
+        assertTrue(repository.profile().pending.isEmpty())
+    }
     @Test fun lostRegistrationResponseRecoversAcrossRepositoryRestartWithoutAnotherPost() = runBlocking {
         signedIn(null)
         val registeredPublicKey = java.util.concurrent.atomic.AtomicReference<String>()

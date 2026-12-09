@@ -66,3 +66,4 @@ Backend group status `connected` means its local upstream stack has started; it 
 - Step 3: local device enrollment, reconciliation and joining ready connections.
 - Step 4: foreground WireGuard tunnel with manual connect/disconnect and IPv6 blocking.
 - Step 5: relay search, connection creation and device switching.
+- Step 6: permission-aware shared connection management and asynchronous operation progress.
