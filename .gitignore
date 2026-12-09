@@ -16,3 +16,8 @@ local.properties
 AGENTS.md
 
 .kotlin/
+
+# Release signing keys stay outside version control.
+*.jks
+*.keystore
+apk_key
