@@ -112,5 +112,12 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
         return operation
     }
     suspend fun move(deviceId: String, groupId: String) = remember(api().move(deviceId, MoveDevice(groupId)))
+    suspend fun catalog() = api().locations()
+    suspend fun pool() = api().pool()
+    suspend fun create(name: String, hostname: String): CreatedGroup {
+        val result = api().createGroup(CreateGroup(name.trim(), hostname))
+        remember(result.operation)
+        return result
+    }
     suspend fun rename(deviceId: String, name: String) { api().rename(deviceId, RenameDevice(name.trim())) }
 }

@@ -16,55 +16,104 @@ import cc.vlastas.vpn.model.VpnViewModel
 import cc.vlastas.vpn.tunnel.TunnelPhase
 import cc.vlastas.vpn.tunnel.TunnelState
 
+private data class Confirmation(val title: String, val message: String, val action: () -> Unit)
+
 @Composable
 fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit) {
-    var name by remember { mutableStateOf("Android phone") }
+    var confirmation by remember { mutableStateOf<Confirmation?>(null) }
+    var showRelays by remember { mutableStateOf(false) }
+    var relayTarget by remember { mutableStateOf<String?>(null) }
+    var deviceName by remember { mutableStateOf("Android phone") }
+    val snapshot = state.snapshot
+    val device = snapshot?.device
+    val enabled = !state.busy && !state.needsSignIn
+    fun confirm(title: String, message: String, action: () -> Unit) { confirmation = Confirmation(title, message, action) }
+    fun chooseRelay(group: String?) { relayTarget = group; showRelays = true; model.loadCatalog() }
+
     Scaffold { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Vlasta's VPN", style = MaterialTheme.typography.headlineMedium)
-            if (state.busy || state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            state.notice?.let { Text(it) }
-            Text("Phone tunnel: ${tunnel.phase}")
+            if (state.loading || state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.error?.let { MessageCard(it, true, model::dismissMessage) }
+            state.notice?.let { MessageCard(it, false, model::dismissMessage) }
             tunnel.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            if (tunnel.phase != TunnelPhase.Disconnected) Button(onClick = model::disconnect, enabled = !state.busy) { Text("Disconnect") }
-            else Button(onClick = requestConnect, enabled = !state.busy && !state.needsSignIn && state.snapshot?.device?.let { device -> state.snapshot.groups.any { it.id == device.groupId && it.ready } } == true) { Text("Connect") }
-            Text("Tunnel readiness does not verify internet access.")
-
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Phone tunnel: ${tunnel.phase}", style = MaterialTheme.typography.titleMedium)
+                    val group = snapshot?.groups?.firstOrNull { it.id == device?.groupId }
+                    Text("Connection: ${group?.name ?: "Unassigned"}")
+                    if (group != null) Text("Backend: ${group.pendingPhase.ifBlank { group.phase }}")
+                    Text("Tunnel and backend readiness do not verify internet access.", style = MaterialTheme.typography.bodySmall)
+                    if (tunnel.phase != TunnelPhase.Disconnected) {
+                        Button(onClick = model::disconnect, enabled = !state.busy && tunnel.phase != TunnelPhase.Disconnecting) { Text("Disconnect") }
+                    } else {
+                        Button(onClick = requestConnect, enabled = enabled && device != null && group?.ready == true) { Text("Connect") }
+                    }
+                }
+            }
             if (state.needsSignIn) {
                 SignInPanel(state.origin, state.account?.username.orEmpty(), !state.busy && !state.loading, model::signIn)
-                Text("Create an account or reset your password in the web interface.")
+                Text("Create an account or reset your password in your backend's web interface.")
                 if (state.account != null) TextButton(onClick = model::signOut, enabled = !state.busy) { Text("Sign out locally") }
             } else {
-                Text("Signed in as ${state.account?.username} at ${state.origin}")
-                TextButton(onClick = model::signOut, enabled = !state.busy) { Text("Sign out") }
-                OutlinedButton(onClick = model::refresh, enabled = !state.busy) { Text("Refresh") }
-                val snapshot = state.snapshot
-                val device = snapshot?.device
-                if (snapshot != null && device == null) {
-                    Text("Register this phone. Its private key stays encrypted locally.")
-                    if (snapshot.enrollmentMissing) Text("Registration was removed. Re-enrollment creates a new key and address; revoke old records in the web UI.")
-                    OutlinedTextField(name, { name = it }, label = { Text("Device name") })
-                    var replace by remember { mutableStateOf(false) }
-                    if (snapshot.enrollmentMissing) Row {
-                        Checkbox(replace, { replace = it }); Text("I want to create a new identity")
-                    }
-                    Button(onClick = { model.enroll(name, snapshot.enrollmentMissing) }, enabled = !state.busy && name.isNotBlank() && (!snapshot.enrollmentMissing || replace)) { Text("Register this phone") }
+                Text("${state.account?.username.orEmpty()} · ${state.origin}", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = model::refresh, enabled = enabled) { Text("Refresh") }
+                    TextButton(onClick = { confirm("Sign out?", "Disconnect this phone and revoke this app's access token. The device enrollment will be retained.", model::signOut) }, enabled = !state.busy) { Text("Sign out") }
                 }
-                if (device != null) {
-                    Text("${device.name} · ${device.address}")
-                    if (device.groupId.isNotBlank()) OutlinedButton(onClick = { model.move("") }, enabled = !state.busy && !state.pending) { Text("Leave connection") }
-                    Text("Ready shared connections")
-                    if (snapshot.groups.isEmpty()) Text("Create a connection in the web interface first.")
+                if (snapshot == null) {
+                    Text("Backend state is unavailable. Refresh to retry.")
+                } else if (device == null) {
+                    Text("Register this phone", style = MaterialTheme.typography.titleLarge)
+                    Text(if (snapshot.enrollmentMissing) "This phone's registration was removed. Re-enrollment creates a new key and address." else "Your private key stays encrypted on this phone. Existing devices are managed in the web interface.")
+                    OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Button(enabled = enabled && deviceName.isNotBlank(), onClick = {
+                        if (snapshot.enrollmentMissing) confirm("Re-enroll this phone?", "Create a new local identity. Any old device record can be revoked in the web interface.") { model.enroll(deviceName, true) }
+                        else model.enroll(deviceName, false)
+                    }) { Text(if (snapshot.enrollmentMissing) "Re-enroll" else "Register this phone") }
+                } else {
+                    Text(device.name.ifBlank { "This phone" }, style = MaterialTheme.typography.titleLarge)
+                    Text("VPN address: ${device.address}")
+                    var rename by remember(device.id, device.name) { mutableStateOf(device.name) }
+                    OutlinedTextField(rename, { rename = it }, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { model.rename(rename) }, enabled = enabled && rename.isNotBlank() && rename.trim() != device.name) { Text("Rename") }
+                    if (device.groupId.isBlank()) Text("Choose a ready connection. If an unused connection was cleaned up, your phone remains registered and needs a new assignment.")
+                    else OutlinedButton(onClick = { confirm("Leave connection?", "This phone's existing traffic will drain before it becomes unassigned. Its tunnel stays open but will have no internet route.") { model.move("") } }, enabled = enabled && !state.pending) { Text("Leave connection") }
+                }
+                if (snapshot != null) {
+                    Text("Shared connections", style = MaterialTheme.typography.titleLarge)
+                    Button(onClick = { chooseRelay(null) }, enabled = enabled && !state.pending) { Text("Create connection") }
+                    if (snapshot.groups.isEmpty()) Text("No connections exist yet. Create one, or ask an administrator to configure the credential pool in the web interface.")
                     snapshot.groups.forEach { group ->
-                        Text("${group.name}: ${group.pendingPhase.ifBlank { group.phase }}")
-                        if (group.id == device.groupId) Text("This phone's connection")
-                        else Button(onClick = { model.move(group.id) }, enabled = !state.busy && !state.pending && group.ready) { Text("Join ${group.name}") }
+                        GroupCard(group, state.account?.id.orEmpty(), state.account?.role == "admin", device?.groupId == group.id,
+                            enabled && !state.pending, device != null,
+                            onJoin = { model.move(group.id) },
+                            onRelay = {}, onAction = {})
                     }
-                    snapshot.operations.filter { !it.terminal || it.phase == "failed" }.forEach { Text("${it.kind}: ${it.phase} ${it.error}") }
+                    val operations = snapshot.operations.sortedByDescending { it.createdAt }.take(8)
+                    if (operations.isNotEmpty()) {
+                        Text("Recent operations", style = MaterialTheme.typography.titleLarge)
+                        operations.forEach { operation ->
+                            Text("${operation.kind}: ${operation.phase}" + if (!operation.terminal) " · ${operation.remainingFlows} flows remaining" else "")
+                            if (operation.error.isNotBlank()) Text(operation.error, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
                 }
-
+                Text("IPv4 VPN. IPv6 is blocked while connected. After reboot or process loss, open the app and connect again.", style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+    confirmation?.let { question ->
+        AlertDialog(onDismissRequest = { confirmation = null }, title = { Text(question.title) }, text = { Text(question.message) },
+            confirmButton = { TextButton(onClick = { confirmation = null; question.action() }, enabled = !state.busy) { Text("Confirm") } },
+            dismissButton = { TextButton(onClick = { confirmation = null }) { Text("Cancel") } })
+    }
+    if (showRelays && !state.needsSignIn) {
+        RelayDialog(state, relayTarget != null, onDismiss = { showRelays = false }, onRetry = model::loadCatalog) { name, relay ->
+            val target = relayTarget
+            showRelays = false
+            if (target == null) model.createGroup(name, relay.hostname)
+
         }
     }
 }
@@ -80,4 +129,75 @@ internal fun SignInPanel(origin: String, username: String, enabled: Boolean, onS
     OutlinedTextField(user, { user = it }, label = { Text("Username") }, enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(password, { password = it }, label = { Text("Password") }, visualTransformation = PasswordVisualTransformation(), enabled = enabled, singleLine = true, modifier = Modifier.fillMaxWidth())
     Button(onClick = { val supplied = password; password = ""; onSignIn(backend, user, supplied) }, enabled = enabled && backend.isNotBlank() && user.isNotBlank() && password.isNotEmpty()) { Text("Sign in") }
+}
+
+@Composable
+internal fun GroupCard(group: Group, accountId: String, admin: Boolean, assigned: Boolean, enabled: Boolean, enrolled: Boolean,
+                       onJoin: () -> Unit, onRelay: () -> Unit, onAction: (String) -> Unit) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(group.name + if (assigned) " · This phone" else "", style = MaterialTheme.typography.titleMedium)
+            Text("${group.phase}" + if (group.pending) " · ${group.pendingPhase}" else "")
+            Text("Location: ${group.appliedLocation.ifBlank { "Not applied" }}")
+            if (group.location != group.appliedLocation) Text("Requested: ${group.location}")
+            Text("${group.assignedDevices} devices · ${group.activeDevices} active")
+            if (group.ownerId == accountId) Text("You own this connection")
+            if (group.error.isNotBlank()) Text(group.error, color = MaterialTheme.colorScheme.error)
+            if (!assigned) Button(onClick = onJoin, enabled = enabled && enrolled && group.ready) { Text("Join") }
+
+        }
+    }
+}
+
+@Composable
+private fun MessageCard(message: String, error: Boolean, onDismiss: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer)) {
+        Column(Modifier.padding(12.dp)) {
+            Text(message)
+            TextButton(onClick = onDismiss) { Text("Dismiss") }
+        }
+    }
+}
+
+@Composable
+private fun RelayDialog(state: ScreenState, changing: Boolean, onDismiss: () -> Unit, onRetry: () -> Unit, onSelect: (String, Relay) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf<Relay?>(null) }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize().padding(12.dp), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (changing) "Change location" else "Create connection", style = MaterialTheme.typography.titleLarge)
+                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (!changing) {
+                    OutlinedTextField(name, { name = it }, label = { Text("Connection name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    state.pool?.let { Text("${it.available} of ${it.total} upstream credentials available") }
+                }
+                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                state.catalog?.let { catalog ->
+                    if (catalog.stale) Text("Showing a stale relay catalog. ${catalog.error}")
+                    OutlinedTextField(query, { query = it }, label = { Text("Search country, city or relay") }, modifier = Modifier.fillMaxWidth())
+                    val relays = catalog.locations.filter { "$it".contains(query, ignoreCase = true) }.sortedWith(compareBy({ it.countryName }, { it.cityName }, { it.hostname }))
+                    androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
+                        items(relays.size, key = { relays[it].hostname }) { index ->
+                            val relay = relays[index]
+                            TextButton(onClick = { selected = relay }, modifier = Modifier.fillMaxWidth()) {
+                                Column {
+                                    Text("${relay.countryName} · ${relay.cityName}")
+                                    Text(relay.hostname + if (selected == relay) " · Selected" else "")
+                                }
+                            }
+                        }
+                    }
+                    if (relays.isEmpty()) Text("No matching relays")
+                } ?: Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onDismiss) { Text("Cancel") }
+                    TextButton(onClick = onRetry, enabled = !state.busy) { Text("Reload") }
+                    Button(onClick = { selected?.let { onSelect(name, it) } }, enabled = !state.busy && selected != null &&
+                        (changing || (name.isNotBlank() && (state.pool?.available ?: 0) > 0))) { Text(if (changing) "Change" else "Create") }
+                }
+            }
+        }
+    }
 }

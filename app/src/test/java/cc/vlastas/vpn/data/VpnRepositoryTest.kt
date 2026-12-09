@@ -1,6 +1,9 @@
 package cc.vlastas.vpn.data
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.mockwebserver.Dispatcher
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.mockwebserver.SocketPolicy
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -9,7 +12,7 @@ import org.junit.Before
 import org.junit.Test
 import retrofit2.HttpException
 
-class MemoryVault(var value: SavedState = SavedState()) : Vault {
+class MemoryVault(@Volatile var value: SavedState = SavedState()) : Vault {
     val writes = mutableListOf<SavedState>()
     override fun read() = value
     override fun write(state: SavedState) { value = state; writes += state }
@@ -176,6 +179,49 @@ class VpnRepositoryTest {
         response("", 503)
         try { repository.refresh(); fail("Expected backend failure") } catch (_: HttpException) { }
         assertEquals(before, vault.value)
+    }
+
+    @Test fun lostRegistrationResponseRecoversAcrossRepositoryRestartWithoutAnotherPost() = runBlocking {
+        signedIn(null)
+        val registeredPublicKey = java.util.concurrent.atomic.AtomicReference<String>()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val pendingIdentity = vault.value.profiles.single().identity
+                assertNotNull("Key must be persisted before any registration request", pendingIdentity)
+                if (request.method == "POST") {
+                    val body = request.body.readUtf8()
+                    assertFalse(body.contains(pendingIdentity!!.privateKey))
+                    registeredPublicKey.set(pendingIdentity.publicKey)
+                    return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
+                }
+                val body = registeredPublicKey.get()?.let { key ->
+                    """[{"id":"recovered","owner_id":"u1","public_key":"$key","address":"10.1.0.2"}]"""
+                } ?: "[]"
+                return MockResponse().setBody(body)
+            }
+        }
+        try { repository.enroll("Phone"); fail("Response must be lost") } catch (_: java.io.IOException) { }
+        val savedKey = vault.value.profiles.single().identity!!.privateKey
+        val restarted = VpnRepository(vault, ApiFactory { origin, token, cookies -> createApi(origin, token, cookies = cookies) })
+        restarted.enroll("Phone")
+        assertEquals("recovered", restarted.profile().identity!!.deviceId)
+        assertEquals(savedKey, restarted.profile().identity!!.privateKey)
+        assertEquals(3, server.requestCount)
+        val methods = List(3) { server.takeRequest().method }
+        assertEquals(listOf("GET", "POST", "GET"), methods)
+    }
+
+    @Test fun groupCreationUsesAutomaticCredentialAllocationAndTracksStartup() = runBlocking {
+        signedIn()
+        response("""{"group":{"id":"g3","name":"Prague","owner_id":"u1","location":"cz-prg-wg-001"},"operation":{"id":"o3","group_id":"g3","kind":"create","phase":"starting"}}""", 202)
+        val created = repository.create(" Prague ", "cz-prg-wg-001")
+        assertEquals("g3", created.group.id)
+        assertEquals(listOf("o3"), repository.profile().pending)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/groups", request.path)
+        val body = request.body.readUtf8()
+        assertTrue(body.contains("Prague"))
+        assertFalse(body.contains("credential_id"))
     }
 
 }

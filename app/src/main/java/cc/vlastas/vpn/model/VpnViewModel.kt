@@ -160,4 +160,18 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         require(name.isNotBlank()) { "Enter a device name" }
         repository.rename(requireNotNull(snapshot.device).id, name)
     }
+    fun loadCatalog() = perform {
+        mutable.update { it.copy(catalog = null, pool = null) }
+        // Independent reads: pool availability still loads if the catalog is unavailable.
+        try { val pool = withContext(Dispatchers.IO) { repository.pool() }; mutable.update { it.copy(pool = pool) } }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { report(e) }
+        val catalog = withContext(Dispatchers.IO) { repository.catalog() }
+        mutable.update { it.copy(catalog = catalog) }
+    }
+    fun createGroup(name: String, hostname: String) = mutate {
+        require(name.isNotBlank()) { "Enter a connection name" }
+        repository.create(name, hostname)
+        mutable.update { it.copy(notice = "Connection requested. Wait until it is ready, then join it.") }
+    }
 }
