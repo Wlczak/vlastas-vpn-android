@@ -229,15 +229,9 @@ internal fun AppBackButton(onBack: () -> Unit) {
 
 @Composable
 private fun PreferencePicker(state: ScreenState, modifier: Modifier, retry: () -> Unit, save: (LocationPreference) -> Unit) {
-    var query by rememberSaveable { mutableStateOf("") }
     var selectedCountry by rememberSaveable { mutableStateOf(state.snapshot?.preference?.country.orEmpty()) }
     var selectedLabel by rememberSaveable { mutableStateOf(state.snapshot?.preference?.label.orEmpty()) }
     var selectedHost by rememberSaveable { mutableStateOf(state.snapshot?.preference?.hostname.orEmpty()) }
-    var expanded by rememberSaveable { mutableStateOf(listOf(selectedCountry).filter { selectedHost.isNotBlank() }) }
-    val countries = state.catalog?.locations.orEmpty().filter {
-        it.countryCode.isNotBlank() && it.hostname.isNotBlank() &&
-            listOf(it.countryName, it.cityName, it.hostname).any { value -> value.contains(query.trim(), ignoreCase = true) }
-    }.groupBy { it.countryCode }.entries.sortedBy { it.value.first().countryName }
     fun select(country: String, label: String, hostname: String = "") {
         selectedCountry = country
         selectedLabel = label
@@ -245,6 +239,35 @@ private fun PreferencePicker(state: ScreenState, modifier: Modifier, retry: () -
     }
 
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        RelayPicker(
+            state = state, modifier = Modifier.weight(1f), selectedHost = selectedHost,
+            selectedCountry = selectedCountry, retry = retry,
+            onCountry = { country, label -> select(country, label) },
+            onRelay = { select(it.countryCode, it.countryName.ifBlank { it.countryCode.uppercase() }, it.hostname) },
+        )
+        Button(onClick = { save(LocationPreference(selectedCountry, selectedLabel, selectedHost)) },
+            enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) { Text("Save location") }
+    }
+}
+
+@Composable
+private fun RelayPicker(
+    state: ScreenState,
+    modifier: Modifier,
+    selectedHost: String,
+    retry: () -> Unit,
+    onRelay: (Relay) -> Unit,
+    selectedCountry: String = "",
+    onCountry: ((String, String) -> Unit)? = null,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var expanded by rememberSaveable { mutableStateOf(listOf(selectedCountry).filter { selectedHost.isNotBlank() }) }
+    val countries = state.catalog?.locations.orEmpty().filter {
+        it.hostname.isNotBlank() && (onCountry == null || it.countryCode.isNotBlank()) &&
+            listOf(it.countryName, it.countryCode, it.cityName, it.hostname).any { value -> value.contains(query.trim(), ignoreCase = true) }
+    }.groupBy { it.countryCode.ifBlank { it.countryName } }.entries.sortedBy { it.value.first().countryName }
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (state.catalog?.stale == true) Text("Showing cached relay locations.")
@@ -252,11 +275,13 @@ private fun PreferencePicker(state: ScreenState, modifier: Modifier, retry: () -
             label = { Text("Search countries or servers") }, singleLine = true)
         LazyColumn(Modifier.weight(1f)) {
             item {
-                ListItem(headlineContent = { Text("Any location") },
-                    supportingContent = { Text("Use a shared connection when available.") },
-                    leadingContent = { RadioButton(selectedCountry.isBlank(), onClick = null) },
-                    modifier = Modifier.clickable { select("", "") })
-                HorizontalDivider()
+                if (onCountry != null) {
+                    ListItem(headlineContent = { Text("Any location") },
+                        supportingContent = { Text("Use a shared connection when available.") },
+                        leadingContent = { RadioButton(selectedCountry.isBlank(), onClick = null) },
+                        modifier = Modifier.clickable { onCountry("", "") })
+                    HorizontalDivider()
+                }
                 Text("Countries", Modifier.padding(vertical = 12.dp), style = MaterialTheme.typography.titleMedium)
                 if (!state.busy && countries.isEmpty()) {
                     Text(if (state.catalog == null) "Relay locations are unavailable." else "No matching countries or servers.")
@@ -264,26 +289,33 @@ private fun PreferencePicker(state: ScreenState, modifier: Modifier, retry: () -
                 }
             }
             items(countries, key = { it.key }) { (country, relays) ->
-                val label = relays.first().countryName.ifBlank { country.uppercase() }
+                val label = relays.first().countryName.ifBlank { country.uppercase().ifBlank { "Unknown country" } }
                 val open = country in expanded
-                ListItem(headlineContent = { Text(label) }, supportingContent = { Text("Any server") },
-                    leadingContent = { RadioButton(selectedCountry == country && selectedHost.isBlank(), onClick = null) },
+                val toggle = { expanded = if (open) expanded - country else expanded + country }
+                ListItem(
+                    headlineContent = { Text(label) },
+                    supportingContent = if (onCountry != null) ({ Text("Any server") }) else null,
+                    leadingContent = if (onCountry != null) ({
+                        RadioButton(selectedCountry == country && selectedHost.isBlank(), onClick = null)
+                    }) else null,
                     trailingContent = {
-                        IconButton(onClick = { expanded = if (open) expanded - country else expanded + country }) {
+                        IconButton(onClick = toggle) {
                             Icon(painterResource(if (open) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
                                 if (open) "Hide servers in $label" else "Show servers in $label")
                         }
-                    }, modifier = Modifier.clickable { select(country, label) })
+                    },
+                    modifier = Modifier.clickable {
+                        if (onCountry == null) toggle() else onCountry(country, label)
+                    },
+                )
                 if (open) relays.distinctBy { it.hostname }.sortedWith(compareBy({ it.cityName }, { it.hostname })).forEach { relay ->
                     ListItem(headlineContent = { Text(relay.hostname) }, supportingContent = { Text(relay.cityName) },
                         leadingContent = { RadioButton(selectedHost == relay.hostname, onClick = null) },
-                        modifier = Modifier.padding(start = 24.dp).clickable { select(country, label, relay.hostname) })
+                        modifier = Modifier.padding(start = 24.dp).clickable { onRelay(relay) })
                 }
                 HorizontalDivider()
             }
         }
-        Button(onClick = { save(LocationPreference(selectedCountry, selectedLabel, selectedHost)) },
-            enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) { Text("Save location") }
     }
 }
 
@@ -338,36 +370,21 @@ private fun MessageCard(message: String, error: Boolean, onDismiss: () -> Unit) 
 
 @Composable
 private fun RelayDialog(state: ScreenState, changing: Boolean, onDismiss: () -> Unit, onRetry: () -> Unit, onSelect: (String, Relay) -> Unit) {
-    var query by remember { mutableStateOf("") }
-    var name by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Relay?>(null) }
+    var name by rememberSaveable { mutableStateOf("") }
+    var selectedHost by rememberSaveable { mutableStateOf("") }
+    val selected = state.catalog?.locations?.firstOrNull { it.hostname == selectedHost }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize().padding(12.dp), shape = MaterialTheme.shapes.large) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(if (changing) "Change location" else "Create connection", style = MaterialTheme.typography.titleLarge)
-                state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (!changing) {
                     OutlinedTextField(name, { name = it }, label = { Text("Connection name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     state.pool?.let { Text("${it.available} of ${it.total} upstream credentials available") }
                 }
-                if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                state.catalog?.let { catalog ->
-                    if (catalog.stale) Text("Showing a stale relay catalog. ${catalog.error}")
-                    OutlinedTextField(query, { query = it }, label = { Text("Search country, city or relay") }, modifier = Modifier.fillMaxWidth())
-                    val relays = catalog.locations.filter { "$it".contains(query, ignoreCase = true) }.sortedWith(compareBy({ it.countryName }, { it.cityName }, { it.hostname }))
-                    androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f)) {
-                        items(relays.size, key = { relays[it].hostname }) { index ->
-                            val relay = relays[index]
-                            TextButton(onClick = { selected = relay }, modifier = Modifier.fillMaxWidth()) {
-                                Column {
-                                    Text("${relay.countryName} · ${relay.cityName}")
-                                    Text(relay.hostname + if (selected == relay) " · Selected" else "")
-                                }
-                            }
-                        }
-                    }
-                    if (relays.isEmpty()) Text("No matching relays")
-                } ?: Spacer(Modifier.weight(1f))
+                RelayPicker(
+                    state = state, modifier = Modifier.weight(1f), selectedHost = selectedHost,
+                    retry = onRetry, onRelay = { selectedHost = it.hostname },
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     TextButton(onClick = onRetry, enabled = !state.busy) { Text("Reload") }

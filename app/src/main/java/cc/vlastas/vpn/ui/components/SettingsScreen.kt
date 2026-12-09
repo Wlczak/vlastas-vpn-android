@@ -114,7 +114,7 @@ private fun SettingsLink(title: String, icon: Int, onClick: () -> Unit, summary:
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         headlineContent = { Text(title) },
         supportingContent = summary?.let { { Text(it) } },
-        leadingContent = { Icon(painterResource(icon), null) },
+        leadingContent = { Icon(painterResource(icon), null, Modifier.size(24.dp)) },
         trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
     )
 }
