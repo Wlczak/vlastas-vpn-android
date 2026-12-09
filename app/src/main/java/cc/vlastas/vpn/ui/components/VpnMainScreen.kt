@@ -88,7 +88,18 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
                         GroupCard(group, state.account?.id.orEmpty(), state.account?.role == "admin", device?.groupId == group.id,
                             enabled && !state.pending, device != null,
                             onJoin = { model.move(group.id) },
-                            onRelay = {}, onAction = {})
+                            onRelay = { chooseRelay(group.id) },
+                            onAction = { action ->
+                                val description = when (action) {
+                                    "stop" -> "Drain and stop this shared connection. All assigned devices lose internet routing."
+                                    "delete" -> "Drain and delete this shared connection. All assigned devices remain registered but become unassigned."
+                                    "claim" -> "Take ownership of this shared connection without changing its traffic."
+                                    else -> "Start or retry this shared connection at its requested location."
+                                }
+                                confirm("${action.replaceFirstChar { it.uppercase() }} connection?", description) {
+                                    if (action == "claim") model.claim(group.id) else model.groupAction(group.id, action)
+                                }
+                            })
                     }
                     val operations = snapshot.operations.sortedByDescending { it.createdAt }.take(8)
                     if (operations.isNotEmpty()) {
@@ -113,7 +124,9 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
             val target = relayTarget
             showRelays = false
             if (target == null) model.createGroup(name, relay.hostname)
-
+            else confirm("Change shared location?", "Switch this connection to ${relay.hostname}. Existing traffic may drain for up to 30 seconds; this affects every assigned device.") {
+                model.groupAction(target, "location", relay.hostname)
+            }
         }
     }
 }
@@ -144,7 +157,15 @@ internal fun GroupCard(group: Group, accountId: String, admin: Boolean, assigned
             if (group.ownerId == accountId) Text("You own this connection")
             if (group.error.isNotBlank()) Text(group.error, color = MaterialTheme.colorScheme.error)
             if (!assigned) Button(onClick = onJoin, enabled = enabled && enrolled && group.ready) { Text("Join") }
-
+            if (group.ownerId == accountId || admin) {
+                OutlinedButton(onClick = onRelay, enabled = enabled) { Text("Change location") }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (group.phase != "connected") TextButton(onClick = { onAction("start") }, enabled = enabled) { Text("Start / retry") }
+                    if (group.enabled) TextButton(onClick = { onAction("stop") }, enabled = enabled) { Text("Stop") }
+                    TextButton(onClick = { onAction("delete") }, enabled = enabled) { Text("Delete") }
+                }
+            }
+            if (assigned && group.claimable && group.ownerId != accountId) OutlinedButton(onClick = { onAction("claim") }, enabled = enabled) { Text("Claim ownership") }
         }
     }
 }
