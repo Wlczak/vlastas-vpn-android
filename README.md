@@ -58,3 +58,7 @@ The backend is developed separately. See its [setup instructions](https://github
 The current API models servers, locations, devices, connection groups, and operations. Management requests require a session or personal bearer token. The Android prototype uses the compatibility routes `getLocationList` and an unfinished `setLocation` call; these also require authentication. `setLocation` now returns an asynchronous operation, rather than a relay object, and requires a group ID unless exactly one group exists. New integration should use the current resource API.
 
 Backend group status `connected` means its local upstream stack has started; it does not prove a successful Mullvad handshake or working internet access. End-to-end verification is described in the backend's [acceptance checks](https://github.com/Wlczak/vlastas-vpn/blob/main/docs/ACCEPTANCE.md).
+
+## Catch-up progress
+
+- Step 1: buildable Compose/ViewModel foundation and current API contracts; placeholder connection disabled.

@@ -38,7 +38,7 @@
                 <action android:name="android.net.VpnService" />
             </intent-filter>
         </service>
-        <service android:name=".services.LocationService" />
+
     </application>
 
 </manifest>
