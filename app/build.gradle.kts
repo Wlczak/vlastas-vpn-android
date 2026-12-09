@@ -13,8 +13,14 @@ android {
         applicationId = "cc.vlastas.vpn"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "v0.1.0"
+        versionCode = providers.gradleProperty("releaseVersionCode").map { value ->
+            val code = value.toIntOrNull()
+            require(code != null && code in 1..2_100_000_000) {
+                "releaseVersionCode must be an integer between 1 and 2100000000"
+            }
+            code
+        }.getOrElse(1)
+        versionName = providers.gradleProperty("releaseVersionName").getOrElse("v0.1.0")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

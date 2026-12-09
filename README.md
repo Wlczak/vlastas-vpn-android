@@ -70,7 +70,7 @@ Use JDK 25, the checked-in Gradle wrapper, and Android SDK Platform 37.0. Config
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
-Release output is unsigned until a release signing configuration is supplied. CI builds both variants, runs unit tests and lint, and compiles instrumentation tests. It does not claim live VPN verification.
+Local release builds are unsigned; the release workflow signs the production APK using repository secrets. Ordinary CI builds both variants, runs unit tests and lint, and compiles instrumentation tests. It does not claim live VPN verification.
 
 Automated coverage includes session-to-token exchange, credential retention on transient failures, public-key-only registration, duplicate enrollment recovery, device revocation, profile isolation, operation contracts, conflict handling and configuration generation. Instrumentation scenarios target sign-in behavior, unavailable/unauthorized group controls, encrypted vault persistence/recovery, and an emulator-only synthetic tunnel lifecycle check. Use a fresh test installation: instrumentation must not run against a phone with a real enrolled identity.
 
@@ -84,6 +84,25 @@ Before release, verify on Android 8 and the target Android version:
 - Create another group with a distinct upstream credential, switch relays during traffic and move this phone between groups. Confirm its address stays unchanged and the other group remains usable.
 - Exercise activity-protection conflicts, failed upstream startup, backend restart, operation-response loss, group cleanup/deletion and device revocation. No mutation should replay automatically or silently allocate a replacement group.
 - Reboot or stop the app process, then confirm a manual connection is required. Verify sign-out, offline token-revocation messaging and retained enrollment.
+
+## Release APK pipeline
+
+Publish a GitHub release with a tag matching `v*`, such as `v0.1.0` or `v1.2.3-beta.1`. The **Build release APK** workflow checks out that release's commit, runs unit tests and release lint, builds the production variant, signs and verifies a universal APK, and attaches it and its SHA-256 checksum to the same release. Publishing a prerelease also runs the workflow. Pushing a tag alone does not publish a release or start this workflow.
+
+Configure these repository **Actions secrets** before publishing the first release:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | Base64-encoded release keystore (for example, encode it with `base64 -w 0 /secure/path/release.jks`) |
+| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
+| `ANDROID_KEY_ALIAS` | Signing key alias in the keystore |
+| `ANDROID_KEY_PASSWORD` | Password for that key |
+
+Use a permanent release keystore and retain a backup: subsequent APKs need the same signing identity to update existing installations. The workflow fails if any signing secret is missing; it never substitutes a debug key or publishes an unsigned APK. Android's [app-signing guide](https://developer.android.com/studio/publish/app-signing) explains creating and maintaining the key.
+
+The APK's version name is the full release tag. Its version code is the release workflow's increasing run number; rerunning the same workflow run preserves that code. Local builds retain the default version unless `-PreleaseVersionName=...` and `-PreleaseVersionCode=...` are supplied.
+
+Assets are named `vlastas-vpn-v0.1.0.apk` and `vlastas-vpn-v0.1.0.apk.sha256` for tag `v0.1.0`. Characters unsuitable for filenames, including tag slashes, are replaced with hyphens in the asset filename only. The same files are retained as a workflow artifact for seven days. Rerunning the workflow replaces its matching release assets using [GitHub CLI release upload](https://cli.github.com/manual/gh_release_upload). Uploads use the repository's built-in `GITHUB_TOKEN` with `contents: write`; no personal access token is required.
 
 ## Backend integration
 
