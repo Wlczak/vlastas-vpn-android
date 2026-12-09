@@ -174,4 +174,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         repository.create(name, hostname)
         mutable.update { it.copy(notice = "Connection requested. Wait until it is ready, then join it.") }
     }
+    fun groupAction(id: String, action: String, hostname: String = "") = mutate {
+        repository.action(id, action, hostname)
+    }
+    fun claim(id: String) = mutate { repository.claim(id) }
 }

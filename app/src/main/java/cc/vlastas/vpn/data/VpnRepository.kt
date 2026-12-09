@@ -119,5 +119,13 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
         remember(result.operation)
         return result
     }
+    suspend fun action(groupId: String, action: String, hostname: String = ""): Operation = remember(when (action) {
+        "location" -> api().changeLocation(groupId, ChangeLocation(hostname))
+        "start" -> api().start(groupId)
+        "stop" -> api().stop(groupId)
+        "delete" -> api().delete(groupId)
+        else -> throw IllegalArgumentException("Unknown connection action")
+    })
+    suspend fun claim(groupId: String) { api().claim(groupId) }
     suspend fun rename(deviceId: String, name: String) { api().rename(deviceId, RenameDevice(name.trim())) }
 }
