@@ -20,3 +20,4 @@ AGENTS.md
 # Release signing keys stay outside version control.
 *.jks
 *.keystore
+apk_key
