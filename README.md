@@ -14,7 +14,7 @@ The phone establishes a WireGuard tunnel to your backend's shared endpoint. The 
 
 Changing a group's location switches its upstream Mullvad relay on the backend; the phone keeps its WireGuard address and endpoint. Moving the phone to another group also keeps its address and endpoint. These changes are asynchronous and may drain existing traffic before completing. Group management is subject to account permissions and protections for other active users.
 
-The intended Android flow is to:
+The Android flow is to:
 
 1. Configure the backend URL and authenticate.
 2. Generate and securely retain a device WireGuard private key locally, then register its public key with the backend.
@@ -26,44 +26,69 @@ Client private keys stay on the phone. Mullvad credentials and upstream routing 
 
 ## Development status
 
-This is an early, unfinished prototype. The backend has progressed beyond the Android integration, and its documentation currently lists the Android project as on hold. The current Android source contains incomplete Kotlin statements and is not ready for an end-to-end connection.
+The Android catch-up implementation now includes the everyday phone-client workflows below. It targets the current backend resource API. Administrator workflows and management of other devices remain in the backend web interface.
 
-| Area | Status |
+| Increment | Implemented behavior |
 | --- | --- |
-| Location catalog and picker | Implemented against the legacy location-list endpoint, with country filtering and loading/error states |
-| Selected location | Temporary UI state exists; durable local storage and backend updates are unfinished |
-| WireGuard tunnel | Android permission flow and connect/disconnect wrapper exist; configuration still contains empty keys and endpoint |
-| Authentication and device enrollment | Not implemented |
-| Connection groups and asynchronous operations | Not implemented |
-| Tests | Generated example tests only |
+| Foundation | Compose screens backed by ViewModel/StateFlow, repositories, current API models, and CI checks |
+| Sign-in | Configurable backend URL; username/password exchanged for a personal bearer token |
+| Enrollment | Local WireGuard key generation, encrypted persistence, public-key registration and duplicate-registration reconciliation |
+| First connection | Join an existing ready connection, configure WireGuard from server/device metadata, request VPN permission, connect/disconnect |
+| Self-service | Search relays, inspect credential availability, create a connection, join/move/detach this phone |
+| Shared management | Change location, start/retry, stop, delete and claim within backend permissions; track asynchronous progress |
+| Lifecycle | Foreground notification with disconnect action, activity-independent tunnel ownership, token expiry and offline sign-out handling |
 
-The API URL is currently hardcoded to `http://192.168.0.105:8080/api/v1/`, with HTTP allowed for that address in debug builds. It needs to become configurable for use with another deployment.
+Implementation is not a claim of live Mullvad acceptance. The device/network checks below must pass against a configured deployment before treating this as a verified release.
 
-## MVP remaining work
+## Use the app
 
-- [ ] Configure the backend URL and implement authentication.
-- [ ] Adapt location fetching to the authenticated backend API.
-- [ ] Generate and securely persist the local device key; register and retain the device identity.
-- [ ] List, join, and create connection groups within the user's permissions.
-- [ ] Persist selection and handle group location changes and device moves through asynchronous operations.
-- [ ] Assemble a real client configuration and connect/disconnect reliably.
-- [ ] Show tunnel state separately from backend group state and operation progress.
-- [ ] Handle IPv6 so traffic cannot bypass the IPv4 tunnel.
-- [ ] Verify the complete connection flow against a running backend.
+1. Deploy the backend and use its web interface to create your account, configure registered Mullvad credentials and set the **Public client endpoint**.
+2. Enter the backend origin in Android, such as `https://vpn.example.com`, and sign in with your existing account. Do not append `/api/v1/`.
+3. Name and register this phone. Its private key is generated locally and never submitted to the backend.
+4. Join a ready shared connection, or create one by choosing a name and relay. Wait for creation to finish, then join it.
+5. Tap **Connect** and grant Android VPN permission. Notification permission is optional; Android still requires the foreground service.
+
+The home screen shows phone tunnel state separately from backend readiness and recent operations. Neither state alone verifies a working internet exit. Leaving a connection keeps the phone registered and its tunnel open, but removes its upstream route. A location change or device move keeps the phone's WireGuard key, address and endpoint.
+
+The tunnel stays active with the screen closed. After reboot or process loss, open the app and connect manually. Always-on/lockdown integration, split tunneling and automatic restoration are not included. IPv6 is blocked while the IPv4 full tunnel is active; this is not a system-wide kill switch after disconnection.
+
+## Authentication and local identity
+
+The password and temporary session cookie are not persisted. A 90-day personal API token, device private key and enrollment metadata are encrypted using Android Keystore and stored atomically in the application's no-backup directory. Backup and device transfer are disabled. Reinstalling or losing local storage loses the private key; explicitly enroll a new identity and revoke the obsolete device in the web interface.
+
+A missing/revoked device is never silently replaced. Enrollment is isolated by backend origin and account ID. Sign-out disconnects the tunnel, clears local authentication and attempts to revoke the app token; enrollment is retained for signing back into the same account. If offline revocation fails, revoke **Android companion** under personal tokens in the web interface. Token expiry requires sign-in again and leaves an already active tunnel intact.
+
+Management requests use the underlying network so controls remain reachable during upstream failure or draining. Other phone traffic stays inside the VPN. Release builds require HTTPS; debug builds permit HTTP for emulator/LAN development. With the backend's loopback development listener, the standard Android emulator can use `http://10.0.2.2:8080`.
+
+## Build and verification
+
+Use JDK 25, the checked-in Gradle wrapper, and Android SDK Platform 37.0. Configure `ANDROID_HOME` or an untracked `local.properties` SDK path.
+
+```sh
+./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:assembleDebugAndroidTest
+# With a fresh emulator/test device connected:
+./gradlew :app:connectedDebugAndroidTest
+```
+
+Release output is unsigned until a release signing configuration is supplied. CI builds both variants, runs unit tests and lint, and compiles instrumentation tests. It does not claim live VPN verification.
+
+Automated coverage includes session-to-token exchange, credential retention on transient failures, public-key-only registration, duplicate enrollment recovery, device revocation, profile isolation, operation contracts, conflict handling and configuration generation. Instrumentation scenarios target sign-in behavior, unavailable/unauthorized group controls, encrypted vault persistence/recovery, and an emulator-only synthetic tunnel lifecycle check. Use a fresh test installation: instrumentation must not run against a phone with a real enrolled identity.
+
+Debug/release builds, unit tests, lint and instrumentation compilation pass. Runtime instrumentation remains unverified: the initial software-emulator attempt without hardware acceleration failed during Android boot before the app tests could start. Live Mullvad and dual-stack leak acceptance are also pending.
+
+Before release, verify on Android 8 and the target Android version:
+
+- Sign in, register once, restart the app and confirm the same device/key/address are reused. Exercise expired/revoked tokens, denied VPN permission and offline startup.
+- Connect through a real configured group and fetch `https://ipv4.am.i.mullvad.net/json`; verify the expected country. Confirm native IPv6 cannot bypass the active tunnel on a dual-stack network.
+- Close the screen, disconnect through the notification, switch Wi-Fi/mobile networks, revoke VPN permission, and let another VPN take over. Confirm the UI reconciles actual tunnel state.
+- Create another group with a distinct upstream credential, switch relays during traffic and move this phone between groups. Confirm its address stays unchanged and the other group remains usable.
+- Exercise activity-protection conflicts, failed upstream startup, backend restart, operation-response loss, group cleanup/deletion and device revocation. No mutation should replay automatically or silently allocate a replacement group.
+- Reboot or stop the app process, then confirm a manual connection is required. Verify sign-out, offline token-revocation messaging and retained enrollment.
 
 ## Backend integration
 
 The backend is developed separately. See its [setup instructions](https://github.com/Wlczak/vlastas-vpn#run), [API reference](https://github.com/Wlczak/vlastas-vpn/blob/main/docs/API.md), and [account and permission model](https://github.com/Wlczak/vlastas-vpn/blob/main/docs/ACCOUNTS.md).
 
-The current API models servers, locations, devices, connection groups, and operations. Management requests require a session or personal bearer token. The Android prototype uses the compatibility routes `getLocationList` and an unfinished `setLocation` call; these also require authentication. `setLocation` now returns an asynchronous operation, rather than a relay object, and requires a group ID unless exactly one group exists. New integration should use the current resource API.
+The current API models servers, locations, devices, connection groups, and operations. Management requests require a session or personal bearer token. The Android app uses `/server`, `/devices`, `/groups`, `/locations`, `/credential-pool`, `/operations` and `/auth/*`; it no longer uses the compatibility location endpoints. Mutations returning `202` are tracked as operations and reconciled with current resource state rather than treated as immediate success.
 
 Backend group status `connected` means its local upstream stack has started; it does not prove a successful Mullvad handshake or working internet access. End-to-end verification is described in the backend's [acceptance checks](https://github.com/Wlczak/vlastas-vpn/blob/main/docs/ACCEPTANCE.md).
-
-## Catch-up progress
-
-- Step 1: buildable Compose/ViewModel foundation and current API contracts; placeholder connection disabled.
-- Step 2: encrypted sign-in and persistent bearer authentication.
-- Step 3: local device enrollment, reconciliation and joining ready connections.
-- Step 4: foreground WireGuard tunnel with manual connect/disconnect and IPv6 blocking.
-- Step 5: relay search, connection creation and device switching.
-- Step 6: permission-aware shared connection management and asynchronous operation progress.
