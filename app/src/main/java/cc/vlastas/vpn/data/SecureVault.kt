@@ -18,7 +18,18 @@ interface Vault {
 
 data class Session(val origin: String, val account: Account, val token: ApiToken)
 data class Identity(val privateKey: String, val publicKey: String, val deviceId: String = "", val registered: Boolean = false)
-data class Profile(val origin: String, val accountId: String, val identity: Identity? = null, val pending: List<String> = emptyList())
+data class Profile(
+    val origin: String, val accountId: String, val identity: Identity? = null,
+    val pending: List<String> = emptyList(), val locationPreference: LocationPreference? = null,
+)
+
+data class LocationPreference(val country: String = "", val label: String = "", val hostname: String = "") {
+    val title: String get() = when {
+        hostname.isNotBlank() -> "$label · $hostname"
+        label.isNotBlank() -> label
+        else -> "Any location"
+    }
+}
 data class SavedState(val session: Session? = null, val profiles: List<Profile> = emptyList(), val lastOrigin: String = "")
 
 /** Entire payload is encrypted and written atomically, outside Android backup/transfer. */

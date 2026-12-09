@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vlasta’s VPN · Design preview</title>
+<style>
+  /* Match the Android app's Material 3 fallback palette. */
+  :root {
+    color-scheme: light;
+    --canvas: #eee8f4; --surface: #fffbfe; --panel: #e7e0ec; --line: #cac4d0;
+    --text: #1c1b1f; --muted: #49454f; --outline: #79747e;
+    --accent: #6650a4; --ink: #fff; --focus: #6650a4;
+    font: 16px/1.5 Roboto, Arial, sans-serif;
+  }
+  [data-theme="dark"] {
+    color-scheme: dark;
+    --canvas: #211f26; --surface: #141218; --panel: #36343b; --line: #49454f;
+    --text: #e6e1e5; --muted: #cac4d0; --outline: #938f99;
+    --accent: #d0bcff; --ink: #381e72; --focus: #d0bcff;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--canvas); color: var(--text); }
+  h1, h2, p { margin: 0; }
+  button, input, select { font: inherit; }
+  button, select { cursor: pointer; }
+  button { color: inherit; }
+  button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+  .toolbar {
+    width: min(100% - 32px, 430px); margin: 16px auto;
+    display: flex; flex-wrap: wrap; align-items: end; gap: 8px 16px;
+  }
+  .toolbar strong { width: 100%; font-size: .92rem; }
+  .toolbar label { color: var(--muted); font-size: .75rem; }
+  .toolbar select {
+    display: block; margin-top: 3px; min-height: 34px; padding: 3px 8px;
+    background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  }
+  .phone {
+    width: min(100%, 430px); height: min(790px, calc(100dvh - 118px));
+    min-height: 420px; margin: 0 auto 20px; overflow: hidden;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 28px;
+    box-shadow: 0 18px 50px #0003;
+  }
+  #app { height: 100%; display: flex; flex-direction: column; }
+  .appbar {
+    display: flex; justify-content: space-between; align-items: center;
+    min-height: 64px; gap: 10px; padding: 8px 16px;
+  }
+  .appbar-title { display: flex; align-items: center; gap: 12px; }
+  .appbar h1 { font-size: 22px; line-height: 28px; font-weight: 400; }
+  .icon-button {
+    display: inline-grid; place-items: center; flex: none;
+    width: 48px; height: 48px; padding: 0;
+    border: 0; border-radius: 50%; background: transparent; color: var(--muted);
+  }
+  .icon-button:hover { background: var(--panel); }
+  .icon { width: 24px; height: 24px; display: block; fill: currentColor; }
+  .text-button {
+    background: transparent; border: 0; border-radius: 8px;
+    min-height: 48px; padding: 0 12px; color: var(--accent); font-size: 14px; font-weight: 500;
+  }
+  .screen { overflow: auto; padding: 20px; flex: 1; }
+  .home { display: flex; flex-direction: column; gap: 16px; }
+  .status {
+    display: grid; place-items: center; align-content: center;
+    gap: 8px; flex: 1; min-height: 180px; padding: 24px; text-align: center;
+    border-radius: 12px; background: var(--panel);
+  }
+  .status-mark { color: var(--muted); line-height: 0; }
+  .status-mark svg { width: 32px; height: 32px; }
+  .connected .status-mark { color: var(--accent); }
+  .status h2 { font-size: 28px; line-height: 36px; font-weight: 400; }
+  .muted, .status p { color: var(--muted); font-size: .875rem; }
+  .controls, .settings { display: grid; gap: 12px; }
+  .primary, .secondary, .location-button {
+    min-height: 48px; border-radius: 100px; padding: 8px 24px;
+    font-size: 14px; font-weight: 500;
+    border: 1px solid var(--outline); background: transparent; color: var(--accent);
+  }
+  .primary { background: var(--accent); color: var(--ink); border-color: transparent; }
+  .location-button { border-radius: 12px; padding-inline: 16px; color: var(--text); display: flex; align-items: center; justify-content: space-between; gap: 12px; text-align: left; }
+  .label { display: block; font-size: .75rem; font-weight: 500; color: var(--muted); }
+  .arrow { flex: none; color: var(--muted); font-size: 1.35rem; }
+  .picker { display: grid; align-content: start; gap: 14px; }
+  .picker h2, .settings h2 { font-size: 1rem; }
+  .search, .settings input {
+    width: 100%; min-height: 56px; border: 1px solid var(--outline); border-radius: 4px;
+    padding: 8px 16px; background: transparent; color: inherit;
+  }
+  .options, .settings-card {
+    border: 1px solid var(--line); border-radius: 12px;
+    background: var(--surface);
+  }
+  .settings-card { background: var(--panel); border-color: transparent; }
+  .country + .country, .server + .server { border-top: 1px solid var(--line); }
+  .country-row { display: flex; }
+  .option, .expand, .server {
+    background: transparent; border: 0; min-height: 49px; text-align: left;
+    padding: 8px 12px; border-radius: 8px;
+  }
+  .option { width: 100%; display: flex; align-items: center; gap: 10px; }
+  .option span:nth-child(2) { flex: 1; }
+  .flag { width: 23px; text-align: center; }
+  .choice { color: var(--accent); font-size: .8rem; }
+  .expand { display: grid; place-items: center; min-width: 48px; border-left: 1px solid var(--line); }
+  .expand[aria-expanded="true"] { color: var(--accent); }
+  .servers { background: var(--panel); border-top: 1px solid var(--line); }
+  .server { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px; padding-left: 45px; }
+  .server strong { font-size: .875rem; }
+  .picker-footer { padding: 12px 20px 16px; border-top: 1px solid var(--line); }
+  .picker-footer button { width: 100%; }
+  .settings-card { padding: 12px; }
+  .settings-card > * + * { margin-top: 8px; }
+  .settings-card summary { cursor: pointer; font-weight: 600; }
+  .onboarding { display: grid; align-content: start; gap: 16px; }
+  .onboarding h2 { font-size: 22px; line-height: 28px; font-weight: 400; }
+  .onboarding .primary { justify-self: start; }
+  .field { position: relative; display: block; margin-top: 5px; }
+  .field span {
+    position: absolute; top: -10px; left: 12px; padding: 0 4px;
+    background: var(--surface); color: var(--muted); font-size: 12px;
+  }
+  .field:focus-within span { color: var(--accent); }
+  .settings label { display: grid; gap: 4px; font-size: .875rem; }
+  @media (max-width: 460px) {
+    .phone { border-radius: 0; border-inline: 0; margin-bottom: 0; height: calc(100dvh - 106px); }
+  }
+</style>
+</head>
+<body>
+<header class="toolbar" aria-label="Mockup controls">
+  <strong>Android design preview</strong>
+  <label>Scenario
+    <select id="scenario">
+      <option value="ready">Disconnected</option>
+      <option value="connected">Connected · Brazil</option>
+      <option value="reuse">Brazil · shared relay available</option>
+      <option value="fallback">Any · no shared relay</option>
+      <option value="capacity">Specific server · capacity full</option>
+      <option value="setup">First launch · sign in</option>
+      <option value="registration">First launch · register phone</option>
+    </select>
+  </label>
+  <label>Theme
+    <select id="theme"><option value="light">Light</option><option value="dark">Dark</option></select>
+  </label>
+</header>
+<div class="phone"><main id="app" aria-label="VPN app preview"></main></div>
+<script>
+  const app = document.querySelector('#app');
+  const scenario = document.querySelector('#scenario');
+  const countries = [
+    { id: 'br', name: 'Brazil', flag: '🇧🇷', servers: [['São Paulo', 'br-sao-wg-003'], ['São Paulo', 'br-sao-wg-005']] },
+    { id: 'cz', name: 'Czechia', flag: '🇨🇿', servers: [['Prague', 'cz-prg-wg-001']] },
+    { id: 'de', name: 'Germany', flag: '🇩🇪', servers: [['Berlin', 'de-ber-wg-001'], ['Frankfurt', 'de-fra-wg-002']] },
+    { id: 'nl', name: 'Netherlands', flag: '🇳🇱', servers: [['Amsterdam', 'nl-ams-wg-002']] },
+    { id: 'se', name: 'Sweden', flag: '🇸🇪', servers: [['Stockholm', 'se-sto-wg-001']] },
+  ];
+  const relays = countries.flatMap(country => country.servers.map(([city, id]) => ({
+    id, city, country: country.id, countryName: country.name,
+  })));
+  const brazilShared = relays.find(relay => relay.id === 'br-sao-wg-005');
+  const openCountries = new Set();
+  let state;
+
+  function reset() {
+    const view = scenario.value;
+    state = {
+      page: view === 'setup' || view === 'registration' ? view : 'home',
+      deviceName: 'Android phone',
+      enrolled: view !== 'setup' && view !== 'registration',
+      preferred: view === 'capacity' ? 'br-sao-wg-003' : ['connected', 'reuse'].includes(view) ? 'br' : 'any',
+      current: view === 'connected' ? brazilShared : null,
+      existing: ['reuse', 'connected', 'capacity'].includes(view) ? [brazilShared] : [],
+      hasCapacity: view !== 'capacity',
+      query: '',
+      error: '',
+      showDetails: false,
+      prereleases: false,
+      updateMessage: '',
+    };
+    openCountries.clear();
+    render();
+  }
+
+  function locationName(value) {
+    if (value === 'any') return 'Any location';
+    const country = countries.find(item => item.id === value);
+    if (country) return country.name;
+    const relay = relays.find(item => item.id === value);
+    return `${relay.countryName} · ${relay.id}`;
+  }
+
+  // This simulates the proposed routing policy using sample data.
+  function connect() {
+    const preferred = state.preferred;
+    const matches = relay => preferred === 'any' || preferred === relay.country || preferred === relay.id;
+    const shared = [state.current, ...state.existing].find(relay => relay && matches(relay));
+    const eligible = relays.filter(preferred === 'any' ? relay => relay.country === 'de' : matches);
+    const next = shared ?? (state.hasCapacity ? eligible[Math.floor(Math.random() * eligible.length)] : null);
+    if (next) state.current = next;
+    state.error = next ? '' : 'This location is unavailable right now. Try another location or reconnect later.';
+  }
+
+  // Inline Material icons keep the preview usable offline.
+  const iconPaths = {
+    settings: 'M19.43 12.98c.04-.32.07-.64.07-.98s-.03-.66-.08-.98l2.11-1.65a.5.5 0 0 0 .12-.64l-2-3.46a.5.5 0 0 0-.61-.22l-2.49 1a7.3 7.3 0 0 0-1.69-.98l-.38-2.65A.49.49 0 0 0 14 2h-4a.49.49 0 0 0-.49.42l-.38 2.65c-.61.24-1.17.57-1.69.98l-2.49-1a.49.49 0 0 0-.61.22l-2 3.46a.49.49 0 0 0 .12.64l2.11 1.65c-.05.32-.09.65-.09.98s.03.66.08.98l-2.11 1.65a.5.5 0 0 0-.12.64l2 3.46c.12.22.39.31.61.22l2.49-1c.52.4 1.08.73 1.69.98l.38 2.65c.05.24.25.42.5.42h4c.25 0 .46-.18.49-.42l.38-2.65c.61-.25 1.17-.58 1.69-.98l2.49 1c.23.09.49 0 .61-.22l2-3.46a.5.5 0 0 0-.12-.64l-2.1-1.65ZM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7Z',
+    back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2Z',
+    right: 'M10 6 8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6-6-6Z',
+    down: 'M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6 1.41-1.41Z',
+    up: 'M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6 1.41 1.41Z',
+  };
+
+  function icon(name) {
+    return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="${iconPaths[name]}"/></svg>`;
+  }
+
+  function bar(title, showSettings = false) {
+    return `<header class="appbar">
+      <div class="appbar-title">
+        ${showSettings ? '' : `<button class="icon-button" data-action="home" aria-label="Back">${icon('back')}</button>`}
+        <h1>${title}</h1>
+      </div>
+      ${showSettings ? `<button class="icon-button" data-action="settings" aria-label="Settings">${icon('settings')}</button>` : ''}
+    </header>`;
+  }
+
+  function home() {
+    const relay = state.current;
+    return `${bar('Vlasta’s VPN', true)}
+      <section class="screen home">
+        <div class="status ${relay ? 'connected' : ''}" aria-live="polite">
+          <div class="status-mark" aria-hidden="true">
+            <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M24 5c5 4 11 6 16 7v11c0 10-7 16-16 20-9-4-16-10-16-20V12c5-1 11-3 16-7Z"/>
+              <path d="${relay ? 'm17 24 5 5 9-10' : 'M18 24h12'}"/>
+            </svg>
+          </div>
+          <h2>${relay ? 'Connected' : 'Disconnected'}</h2>
+          <p>${relay ? `${relay.countryName} · ${relay.city}<br>${relay.id}` : 'Your VPN tunnel is off.'}</p>
+          ${state.error ? `<p>${state.error}</p>` : ''}
+        </div>
+        <div class="controls">
+          <button class="location-button" data-action="locations">
+            <span><span class="label">Preferred location</span>${locationName(state.preferred)}</span>
+            <span class="arrow">${icon('right')}</span>
+          </button>
+          <button class="${relay ? 'secondary' : 'primary'}" data-action="toggle">${relay ? 'Disconnect' : 'Connect'}</button>
+        </div>
+      </section>`;
+  }
+
+  function locationPicker() {
+    return `${bar('Choose location')}
+      <section class="screen picker">
+        <input type="search" class="search" id="search" placeholder="Search countries or servers" aria-label="Search countries or servers">
+        <div class="options">
+          ${locationOption('any', '◎', 'Any location', 'Use a shared connection when available.')}
+        </div>
+        <h2>Countries</h2>
+        <div id="countries"></div>
+      </section>
+      <footer class="picker-footer"><button class="primary" data-action="apply">Save location</button></footer>`;
+  }
+
+  function locationOption(id, flag, title, description = '') {
+    return `<button class="option" data-location="${id}" aria-pressed="${state.draft === id}">
+      <span class="flag" aria-hidden="true">${flag}</span>
+      <span>${title}${description ? `<span class="label">${description}</span>` : ''}</span>
+      ${state.draft === id ? '<span class="choice" aria-hidden="true">Selected</span>' : ''}
+    </button>`;
+  }
+
+  function renderCountries() {
+    const query = state.query.trim().toLowerCase();
+    const matches = countries.flatMap(country => {
+      const byCountry = country.name.toLowerCase().includes(query);
+      const servers = byCountry ? country.servers : country.servers.filter(server => server.join(' ').toLowerCase().includes(query));
+      return servers.length ? [{ ...country, servers }] : [];
+    });
+    document.querySelector('#countries').innerHTML = matches.length ? `<div class="options">${matches.map(country => {
+      const expanded = openCountries.has(country.id);
+      return `<div class="country">
+        <div class="country-row">
+          ${locationOption(country.id, country.flag, country.name, 'Any server')}
+          <button class="expand" data-expand="${country.id}" aria-expanded="${expanded}" aria-label="Servers in ${country.name}">${icon(expanded ? 'up' : 'down')}</button>
+        </div>
+        ${expanded ? `<div class="servers">${country.servers.map(([city, id]) => `<button class="server" data-location="${id}" aria-pressed="${state.draft === id}">
+          <span><strong>${id}</strong><span class="label">${city}</span></span>
+          ${state.draft === id ? '<span class="choice" aria-hidden="true">Selected</span>' : ''}
+        </button>`).join('')}</div>` : ''}
+      </div>`;
+    }).join('')}</div>` : '<p class="muted" role="status">No matching countries or servers.</p>';
+  }
+
+  function settings() {
+    return `${bar('Settings')}
+      <section class="screen settings">
+        <section class="settings-card">
+          <h2>Account and device</h2>
+          <p class="muted">demo · ${escapeHtml(state.deviceName)}</p>
+          <p class="muted">https://vpn.example.com</p>
+          <button class="text-button" data-action="setup">Sign out</button>
+        </section>
+        <section class="settings-card">
+          <h2>App updates</h2>
+          <p class="muted">Installed version: 0.1.0</p>
+          <div><input id="prereleases" type="checkbox" ${state.prereleases ? 'checked' : ''} style="width:auto; min-height:auto"> <label for="prereleases" style="display:inline">Include prereleases</label></div>
+          <button class="secondary" data-action="updates">Check for updates</button>
+          ${state.updateMessage ? `<p class="muted" role="status">${state.updateMessage}</p>` : ''}
+        </section>
+        <details class="settings-card" ${state.showDetails ? 'open' : ''}>
+          <summary>Connection details</summary>
+          <p class="muted">Shared group: ${state.current ? 'Preview group' : 'Unassigned'}</p>
+          <p class="muted">VPN address: ${state.current ? '10.64.0.2' : 'Unavailable'}</p>
+        </details>
+      </section>`;
+  }
+
+  function escapeHtml(value) {
+    return value.replace(/[&<>"']/g, character => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[character]);
+  }
+
+  function setup() {
+    return `<header class="appbar"><h1>Vlasta’s VPN</h1></header>
+      <form class="screen settings onboarding" id="setup">
+        <h2>Sign in</h2>
+        <label class="field"><span>Backend URL</span><input name="origin" type="url" required placeholder="https://vpn.example.com" autocapitalize="off" spellcheck="false"></label>
+        <label class="field"><span>Username</span><input name="username" required autocomplete="off" autocapitalize="off"></label>
+        <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="off"></label>
+        <button class="primary" type="submit" disabled>Sign in</button>
+        <p class="muted">Create an account or reset your password in your backend’s web interface.</p>
+      </form>`;
+  }
+
+  function registration() {
+    return `<header class="appbar"><h1>Vlasta’s VPN</h1></header>
+      <form class="screen settings onboarding" id="registration">
+        <h2>Register this phone</h2>
+        <p>Your private key stays encrypted on this phone. Existing devices are managed in the web interface.</p>
+        <label class="field"><span>Device name</span><input name="device" value="Android phone" required></label>
+        <button class="primary" type="submit">Register this phone</button>
+        <button class="text-button" type="button" data-action="setup">Sign out</button>
+      </form>`;
+  }
+
+  function render() {
+    const pages = { home, locations: locationPicker, settings, setup, registration };
+    app.innerHTML = pages[state.page]();
+    if (state.page === 'locations') {
+      document.querySelector('#search').value = state.query;
+      renderCountries();
+    }
+  }
+
+  function refreshPicker(control) {
+    const scrollTop = app.querySelector('.screen').scrollTop;
+    render();
+    app.querySelector('.screen').scrollTop = scrollTop;
+    app.querySelector(control)?.focus({ preventScroll: true });
+  }
+
+  app.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const { action, location, expand } = button.dataset;
+    if (location) {
+      state.draft = location;
+      refreshPicker(`[data-location="${location}"]`);
+      return;
+    }
+    if (expand) {
+      if (openCountries.has(expand)) openCountries.delete(expand);
+      else openCountries.add(expand);
+      refreshPicker(`[data-expand="${expand}"]`);
+      return;
+    }
+    switch (action) {
+      case 'locations':
+        state.draft = state.preferred;
+        state.query = '';
+        const selected = relays.find(relay => relay.id === state.preferred);
+        if (selected) openCountries.add(selected.country);
+        state.page = 'locations';
+        break;
+      case 'apply': {
+        const changed = state.preferred !== state.draft;
+        state.preferred = state.draft;
+        state.error = '';
+        if (state.current && changed) connect();
+        state.page = 'home';
+        break;
+      }
+      case 'toggle':
+        if (state.current) {
+          state.current = null;
+          state.error = '';
+        } else connect();
+        break;
+      case 'settings':
+      case 'home':
+        state.page = action;
+        break;
+      case 'setup':
+        state.current = null;
+        state.page = 'setup';
+        break;
+      case 'updates':
+        state.showDetails = app.querySelector('details').open;
+        state.updateMessage = 'You’re up to date.';
+        break;
+      default: return;
+    }
+    render();
+    const target = action === 'toggle' ? '[data-action=toggle]' : '.search, .location-button, .appbar button';
+    app.querySelector(target)?.focus({ preventScroll: true });
+  });
+
+  app.addEventListener('input', event => {
+    if (event.target.id === 'search') {
+      state.query = event.target.value;
+      renderCountries();
+    }
+    if (event.target.id === 'prereleases') state.prereleases = event.target.checked;
+    const form = event.target.form;
+    if (form?.id === 'setup' || form?.id === 'registration') {
+      form.querySelector('[type=submit]').disabled = [...form.querySelectorAll('input')].some(input =>
+        !(input.type === 'password' ? input.value : input.value.trim()));
+    }
+  });
+  app.addEventListener('submit', event => {
+    event.preventDefault();
+    if (event.target.id === 'registration') {
+      state.deviceName = event.target.elements.device.value.trim();
+      state.enrolled = true;
+    }
+    state.page = state.enrolled ? 'home' : 'registration';
+    render();
+    app.querySelector('input, [data-action=toggle]')?.focus();
+  });
+  scenario.addEventListener('change', reset);
+  document.querySelector('#theme').addEventListener('change', event => {
+    document.documentElement.dataset.theme = event.target.value;
+  });
+  reset();
+</script>
+</body>
+</html>

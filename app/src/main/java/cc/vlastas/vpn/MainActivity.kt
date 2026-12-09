@@ -66,12 +66,19 @@ class MainActivity : ComponentActivity() {
             val state = model.state.collectAsStateWithLifecycle().value
             val tunnel = model.tunnel.collectAsStateWithLifecycle().value
             val updateState = updates.state.collectAsStateWithLifecycle().value
-            var showSettings by rememberSaveable { mutableStateOf(false) }
+            var page by rememberSaveable { mutableStateOf("home") }
+            LaunchedEffect(state.needsSignIn) {
+                if (state.needsSignIn) page = "home"
+            }
             VlastasVPNTheme {
-                if (showSettings) SettingsScreen(updateState, updates::setIncludePrereleases, updates::check,
-                    updates::download, ::installUpdate, onBack = { showSettings = false })
+                if (page == "settings") SettingsScreen(updateState, updates::setIncludePrereleases, updates::check,
+                    updates::download, ::installUpdate, onBack = { page = "home" },
+                    onConnectionDetails = { page = "details" },
+                    accountName = state.account?.username.orEmpty(), deviceName = state.snapshot?.device?.name.orEmpty(),
+                    backend = state.origin, signingOut = state.busy, onSignOut = model::signOut)
                 else VpnMainScreen(state, tunnel, model, ::requestConnect,
-                    onSettings = { showSettings = true }, updateAvailable = updateState.available != null)
+                    onSettings = { page = "settings" }, updateAvailable = updateState.available != null,
+                    advanced = page == "details" && !state.needsSignIn, onBack = { page = "settings" })
             }
         }
     }

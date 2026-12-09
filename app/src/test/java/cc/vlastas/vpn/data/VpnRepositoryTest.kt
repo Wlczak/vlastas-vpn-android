@@ -164,14 +164,24 @@ class VpnRepositoryTest {
         assertEquals(identity, vault.value.profiles.single().identity)
     }
 
-    @Test fun profilesAreIsolatedByBackendAndAccount() {
+    @Test fun profilesAreIsolatedByBackendAndAccount() = runBlocking {
         signedIn()
-        val original = repository.profile()
-        vault.value = vault.value.copy(session = vault.value.session!!.copy(account = Account("u2", "bob")))
+        snapshotResponses()
+        assertEquals(LocationPreference(), repository.refresh().preference)
+        val preferred = LocationPreference("br", "Brazil", "br-sao-wg-005")
+        repository.saveLocationPreference(preferred)
+        snapshotResponses()
+        assertEquals(preferred, repository.refresh().preference)
+        assertEquals(identity, repository.profile().identity)
+        val session = vault.value.session!!
+        vault.value = vault.value.copy(session = session.copy(account = Account("u2", "bob")))
         assertNull(repository.profile().identity)
-        vault.value = vault.value.copy(session = vault.value.session!!.copy(origin = "https://different.example", account = account))
+        assertNull(repository.profile().locationPreference)
+        vault.value = vault.value.copy(session = session.copy(origin = "https://different.example"))
         assertNull(repository.profile().identity)
-        assertEquals(identity, original.identity)
+        assertNull(repository.profile().locationPreference)
+        vault.value = vault.value.copy(session = session)
+        assertEquals(preferred, repository.profile().locationPreference)
     }
 
     @Test fun transientRefreshFailureDoesNotEraseCredentialsOrEnrollment() = runBlocking {

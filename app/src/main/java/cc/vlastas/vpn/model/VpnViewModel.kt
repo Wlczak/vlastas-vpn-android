@@ -126,9 +126,8 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun connectApproved() = perform {
         refreshInternal()
-        val snapshot = requireNotNull(mutable.value.snapshot)
-        val device = requireNotNull(snapshot.device) { "Register this phone first" }
-        require(snapshot.groups.any { it.id == device.groupId && it.ready }) { "Join a ready connection first" }
+        val snapshot = assignPreferredLocation(requireNotNull(mutable.value.snapshot))
+        val device = requireNotNull(snapshot.device)
         val config = buildTunnelConfig(snapshot.server, device, requireNotNull(snapshot.identity))
         app.tunnel.request(config)
         try {
@@ -137,6 +136,84 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
             app.tunnel.fail("Could not start the VPN service; keep the app open and retry")
         }
     }
+    fun saveLocationPreference(preference: LocationPreference) = perform {
+        withContext(Dispatchers.IO) { repository.saveLocationPreference(preference) }
+        mutable.update { it.copy(snapshot = it.snapshot?.copy(preference = preference)) }
+        if (tunnel.value.phase == TunnelPhase.Connected) {
+            refreshInternal()
+            assignPreferredLocation(requireNotNull(mutable.value.snapshot))
+        }
+    }
+
+    private suspend fun assignPreferredLocation(snapshot: Snapshot): Snapshot {
+        val device = requireNotNull(snapshot.device) { "Register this phone first" }
+        val preference = snapshot.preference
+        require(snapshot.operations.none { !it.terminal && it.deviceId == device.id }) {
+            "A location change is already in progress. Try again when it finishes."
+        }
+        val any = preference.country.isBlank() && preference.hostname.isBlank()
+        val catalog = if (preference.country.isNotBlank() && preference.hostname.isBlank()) {
+            withContext(Dispatchers.IO) { repository.catalog() }
+        } else null
+        if (catalog != null) mutable.update { it.copy(catalog = catalog) }
+        fun matches(hostname: String): Boolean = when {
+            any -> true
+            preference.hostname.isNotBlank() -> hostname == preference.hostname
+            else -> hostname.equals(preference.country, ignoreCase = true) || catalog?.locations?.any {
+                it.hostname == hostname && it.countryCode.equals(preference.country, ignoreCase = true)
+            } == true
+        }
+        val candidates = snapshot.groups.filter { it.ready && matches(it.appliedLocation) }
+        val existing = candidates.firstOrNull { it.id == device.groupId } ?: candidates.firstOrNull()
+        if (existing?.id == device.groupId) return snapshot
+
+        val targetId = existing?.id ?: run {
+            require(snapshot.groups.none { it.pending && matches(it.location) }) {
+                "A matching connection is starting. Try again when it is ready."
+            }
+            val pool = withContext(Dispatchers.IO) { repository.pool() }
+            require(pool.available > 0) { "This location is unavailable right now. Try another location or reconnect later." }
+            val hostname = preference.hostname.ifBlank {
+                val locations = catalog ?: withContext(Dispatchers.IO) { repository.catalog() }.also { loaded ->
+                    mutable.update { it.copy(catalog = loaded) }
+                }
+                val country = if (any) "de" else preference.country
+                requireNotNull(locations.locations.filter {
+                    it.hostname.isNotBlank() && it.countryCode.equals(country, ignoreCase = true)
+                }.randomOrNull()?.hostname) { "No relays are available for this location." }
+            }
+            val created = withContext(Dispatchers.IO) { repository.create(hostname, hostname) }
+            awaitOperation(created.operation)
+            created.group.id
+        }
+        refreshInternal()
+        val latest = requireNotNull(mutable.value.snapshot)
+        require(latest.groups.any { it.id == targetId && it.ready }) {
+            "The selected connection is no longer ready. Try connecting again."
+        }
+        if (latest.device?.groupId != targetId) {
+            awaitOperation(withContext(Dispatchers.IO) { repository.move(device.id, targetId) })
+            refreshInternal()
+        }
+        return requireNotNull(mutable.value.snapshot).also {
+            require(it.device?.groupId == targetId && it.groups.any { group -> group.id == targetId && group.ready }) {
+                "The location change could not be confirmed. Refresh and try again."
+            }
+        }
+    }
+
+    private suspend fun awaitOperation(initial: Operation) {
+        var operation = initial
+        var remainingPolls = 45
+        while (!operation.terminal && remainingPolls > 0) {
+            delay(2_000)
+            operation = withContext(Dispatchers.IO) { repository.operation(operation.id) }
+            remainingPolls--
+        }
+        require(operation.terminal) { "The backend is still applying the change. Wait for it to finish before retrying." }
+        require(operation.phase == "completed") { operation.error.ifBlank { "The connection change failed." } }
+    }
+
     fun disconnect() = perform { app.tunnel.disconnect() }
 
     private fun mutate(block: suspend (Snapshot) -> Unit) = perform {
@@ -160,6 +237,11 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
         require(name.isNotBlank()) { "Enter a device name" }
         repository.rename(requireNotNull(snapshot.device).id, name)
     }
+    fun loadLocations() = perform {
+        val catalog = withContext(Dispatchers.IO) { repository.catalog() }
+        mutable.update { it.copy(catalog = catalog) }
+    }
+
     fun loadCatalog() = perform {
         mutable.update { it.copy(catalog = null, pool = null) }
         // Independent reads: pool availability still loads if the catalog is unavailable.

@@ -33,7 +33,7 @@ The Android catch-up implementation now includes the everyday phone-client workf
 | Foundation | Compose screens backed by ViewModel/StateFlow, repositories, current API models, and CI checks |
 | Sign-in | Configurable backend URL; username/password exchanged for a personal bearer token |
 | Enrollment | Local WireGuard key generation, encrypted persistence, public-key registration and duplicate-registration reconciliation |
-| First connection | Join an existing ready connection, configure WireGuard from server/device metadata, request VPN permission, connect/disconnect |
+| First connection | Reuse a matching ready connection or create one for the preferred location, configure WireGuard from server/device metadata, request VPN permission, connect/disconnect |
 | Self-service | Search relays, inspect credential availability, create a connection, join/move/detach this phone |
 | Shared management | Change location, start/retry, stop, delete and claim within backend permissions; track asynchronous progress |
 | Lifecycle | Foreground notification with disconnect action, activity-independent tunnel ownership, token expiry and offline sign-out handling |
@@ -45,10 +45,12 @@ Implementation is not a claim of live Mullvad acceptance. The device/network che
 1. Deploy the backend and use its web interface to create your account, configure registered Mullvad credentials and set the **Public client endpoint**.
 2. Enter the backend origin in Android, such as `https://vpn.example.com`, and sign in with your existing account. Do not append `/api/v1/`.
 3. Name and register this phone. Its private key is generated locally and never submitted to the backend.
-4. Join a ready shared connection, or create one by choosing a name and relay. Wait for creation to finish, then join it.
+4. Under **Preferred location**, choose **Any location**, a country, or a specific server. The chevron beside a country opens its server list.
 5. Tap **Connect** and grant Android VPN permission. Notification permission is optional; Android still requires the foreground service.
 
-The home screen shows phone tunnel state separately from backend readiness and recent operations. Neither state alone verifies a working internet exit. Leaving a connection keeps the phone registered and its tunnel open, but removes its upstream route. A location change or device move keeps the phone's WireGuard key, address and endpoint.
+The app saves the preference for this account and backend. It reuses a ready connection that matches the preference. If none matches and a credential is free, the app requests a connection to the selected server, a random relay in the selected country, or a German relay for **Any location**. Saving a new preference while connected tries to move this phone without changing other devices’ routes.
+
+The home screen shows the phone tunnel and its active relay. For backend readiness, operations, device controls and manual group management, open **Settings → Connection details**. Leaving a connection keeps the phone registered and its tunnel open, but removes its upstream route. A location change or device move keeps the phone's WireGuard key, address and endpoint.
 
 The tunnel stays active with the screen closed. After reboot or process loss, open the app and connect manually. Always-on/lockdown integration, split tunneling and automatic restoration are not included. IPv6 is blocked while the IPv4 full tunnel is active; this is not a system-wide kill switch after disconnection.
 
@@ -59,6 +61,12 @@ The password and temporary session cookie are not persisted. A 90-day personal A
 A missing/revoked device is never silently replaced. Enrollment is isolated by backend origin and account ID. Sign-out disconnects the tunnel, clears local authentication and attempts to revoke the app token; enrollment is retained for signing back into the same account. If offline revocation fails, revoke **Android companion** under personal tokens in the web interface. Token expiry requires sign-in again and leaves an already active tunnel intact.
 
 Management requests use the underlying network so controls remain reachable during upstream failure or draining. Other phone traffic stays inside the VPN. Release builds require HTTPS; debug builds permit HTTP for emulator/LAN development. With the backend's loopback development listener, the standard Android emulator can use `http://10.0.2.2:8080`.
+
+## Android design preview
+
+Open [docs/mockup.html](docs/mockup.html) directly in a browser to try the VPN design. Use the **Scenario** and **Theme** selectors to preview connection states, first launch, and light and dark themes. In **Choose location**, select Any location or tap a country to prefer any server in that country. Use the chevron to see its individual servers.
+
+Edit the mockup’s CSS and screen templates, then reload the browser. The preview uses the app’s Material 3 fallback palette and simulates shared connection reuse, the Germany fallback, and unavailable locations with sample data.
 
 ## Build and verification
 

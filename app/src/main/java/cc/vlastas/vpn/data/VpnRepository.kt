@@ -12,6 +12,7 @@ fun interface ApiFactory {
 data class Snapshot(
     val account: Account, val server: ServerInfo, val device: Device?, val groups: List<Group>,
     val operations: List<Operation>, val identity: Identity?, val enrollmentMissing: Boolean,
+    val preference: LocationPreference = LocationPreference(),
 )
 
 class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
@@ -82,7 +83,7 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
         val ids = operations.filterNot { it.terminal }.map { it.id }
         saveProfile(profile(session).copy(pending = ids))
         return Snapshot(account, server, device, groups, operations, profile(session).identity,
-            identity?.registered == true && device == null)
+            identity?.registered == true && device == null, profile.locationPreference ?: LocationPreference())
     }
 
     suspend fun enroll(name: String, replace: Boolean = false) {
@@ -113,6 +114,8 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
     }
     suspend fun move(deviceId: String, groupId: String) = remember(api().move(deviceId, MoveDevice(groupId)))
     suspend fun catalog() = api().locations()
+    fun saveLocationPreference(preference: LocationPreference) = saveProfile(profile().copy(locationPreference = preference))
+    suspend fun operation(id: String) = api().operation(id)
     suspend fun pool() = api().pool()
     suspend fun create(name: String, hostname: String): CreatedGroup {
         val result = api().createGroup(CreateGroup(name.trim(), hostname))

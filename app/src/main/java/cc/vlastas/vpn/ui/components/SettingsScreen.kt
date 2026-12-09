@@ -5,12 +5,14 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import cc.vlastas.vpn.BuildConfig
 import cc.vlastas.vpn.updates.UpdateState
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsScreen(
     state: UpdateState,
@@ -18,14 +20,27 @@ internal fun SettingsScreen(
     onCheck: () -> Unit,
     onDownload: () -> Unit,
     onInstall: () -> Unit,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onConnectionDetails: () -> Unit,
+    accountName: String,
+    deviceName: String,
+    backend: String,
+    signingOut: Boolean,
+    onSignOut: () -> Unit,
 ) {
+    var confirmSignOut by rememberSaveable { mutableStateOf(false) }
     BackHandler(onBack = onBack)
-    Scaffold { padding ->
+    Scaffold(topBar = { TopAppBar(title = { Text("Settings") }, navigationIcon = { AppBackButton(onBack) }) }) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            TextButton(onClick = onBack) { Text("Back") }
-            Text("Settings", style = MaterialTheme.typography.headlineMedium)
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Account and device", style = MaterialTheme.typography.titleLarge)
+                    Text(listOf(accountName, deviceName).filter { it.isNotBlank() }.joinToString(" · "))
+                    Text(backend, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { confirmSignOut = true }, enabled = !signingOut) { Text("Sign out") }
+                }
+            }
             Text("App updates", style = MaterialTheme.typography.titleLarge)
             Text("Installed version: ${BuildConfig.VERSION_NAME}")
             Text("Checks GitHub automatically when you open the app, at most once every six hours. You can also check manually.")
@@ -45,6 +60,19 @@ internal fun SettingsScreen(
             }
             Text("Downloads come from Wlczak/vlastas-vpn-android on GitHub. Android asks you to approve installation; you may need to allow updates from this app first.",
                 style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider()
+            OutlinedButton(onClick = onConnectionDetails) { Text("Connection details") }
         }
+    }
+    if (confirmSignOut) {
+        AlertDialog(onDismissRequest = { confirmSignOut = false },
+            title = { Text("Sign out?") },
+            text = { Text("Disconnect this phone and revoke this app’s access token. This phone stays registered.") },
+            dismissButton = { TextButton(onClick = { confirmSignOut = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(onClick = {
+                confirmSignOut = false
+                onSignOut()
+                onBack()
+            }) { Text("Sign out") } })
     }
 }
