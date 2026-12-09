@@ -34,7 +34,7 @@ class SecureVault(context: Context) : Vault {
         }.generateKey()
     }
     @Synchronized override fun read(): SavedState {
-        if (!file.baseFile.exists()) return SavedState()
+        if (!file.baseFile.exists() && !File(file.baseFile.path + ".bak").exists()) return SavedState()
         val bytes = file.readFully()
         require(bytes.size > 12) { "Local identity storage is damaged; do not overwrite it" }
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
