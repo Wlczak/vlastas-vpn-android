@@ -62,3 +62,4 @@ Backend group status `connected` means its local upstream stack has started; it 
 ## Catch-up progress
 
 - Step 1: buildable Compose/ViewModel foundation and current API contracts; placeholder connection disabled.
+- Step 2: encrypted sign-in and persistent bearer authentication.
