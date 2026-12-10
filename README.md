@@ -14,13 +14,7 @@ The phone establishes a WireGuard tunnel to your backend's shared endpoint. The 
 
 Changing a group's location switches its upstream Mullvad relay on the backend; the phone keeps its WireGuard address and endpoint. Moving the phone to another group also keeps its address and endpoint. These changes are asynchronous and may drain existing traffic before completing. Group management is subject to account permissions and protections for other active users.
 
-The Android flow is to:
-
-1. Configure the backend URL and authenticate.
-2. Generate and securely retain a device WireGuard private key locally, then register its public key with the backend.
-3. Join or create a connection group with the desired Mullvad location.
-4. Assemble a WireGuard configuration from the backend's server metadata, assigned device address, and local private key.
-5. Request Android VPN permission, connect, and show tunnel and backend operation status.
+Sign in with your backend URL and account, then tap **Connect**. You can pick a country or server first, or leave the location set to **Any location**. The first connection registers the phone automatically and prompts for Android's VPN permission. The backend assigns an eligible Mullvad connection and the app starts WireGuard once the assignment is ready.
 
 Client private keys stay on the phone. Mullvad credentials and upstream routing are managed by the backend. The backend currently supports IPv4 forwarding only; the Android client needs to prevent IPv6 traffic from bypassing the tunnel.
 
@@ -44,17 +38,12 @@ Implementation is not a claim of live Mullvad acceptance. The device/network che
 
 1. Deploy the backend and use its web interface to create your account, configure registered Mullvad credentials and set the **Public client endpoint**.
 2. Enter the backend origin in Android, such as `https://vpn.example.com`, and sign in with your existing account. Do not append `/api/v1/`.
-3. Name and register this phone. Its private key is generated locally and never submitted to the backend.
-4. Under **Preferred location**, choose **Any location**, a country, or a specific server. The chevron beside a country opens its server list.
-5. Tap **Connect** and grant Android VPN permission. Notification permission is optional; Android still requires the foreground service.
+3. Optionally select a country or server under **VPN location**. Tap the chevron beside a country to see its servers.
+4. Tap **Connect**. On the first connection, approve Android's VPN prompt. Use **Settings → VPN notifications** if you want a notification with a Disconnect action.
 
-The app saves the preference for this account and backend. It reuses a ready connection that matches the preference. If none matches and a credential is free, the app requests a connection to the selected server, a random relay in the selected country, or a German relay for **Any location**. Saving a new preference while connected tries to move this phone without changing other devices’ routes.
+The app remembers your location for each account and backend. The backend reuses a matching connection or starts one when capacity allows. Choosing a location while connected applies it to this phone. If the selected location is unavailable, you can retry or choose another directly from the home screen. Administrative connection controls are under **Settings → Connection details**.
 
-If the app cannot apply the preferred location, it opens **Shared connections**. From there you can use the management actions available to your account, then retry the preference.
-
-Manually disconnecting, including from the VPN notification, detaches this phone from its group. A backend with `POST /devices/{id}/disconnect` queues deletion when no devices are assigned to that group. Older backends detach the phone and release unused groups through their normal idle cleanup.
-
-The home screen shows the phone tunnel and its active relay. For backend readiness, operations, device controls and manual group management, open **Settings → Connection details**. Leaving a connection keeps the phone registered and its tunnel open, but removes its upstream route. A location change or device move keeps the phone's WireGuard key, address and endpoint.
+The phone closes its tunnel before contacting the backend to disconnect. The backend drains its traffic for up to five seconds and releases the Mullvad connection when no phones remain assigned to it. Older backends use the app's legacy assignment flow and may take longer to release unused connections.
 
 The tunnel stays active with the screen closed. After reboot or process loss, open the app and connect manually. Always-on/lockdown integration, split tunneling and automatic restoration are not included. IPv6 is blocked while the IPv4 full tunnel is active; this is not a system-wide kill switch after disconnection.
 
@@ -70,7 +59,7 @@ Management requests use the underlying network so controls remain reachable duri
 
 Open [docs/mockup.html](docs/mockup.html) directly in a browser to try the VPN design. Use the **Scenario** and **Theme** selectors to preview connection states, first launch, and light and dark themes. In **Choose location**, select Any location or tap a country to prefer any server in that country. Use the chevron to see its individual servers.
 
-Edit the mockup’s CSS and screen templates, then reload the browser. The preview uses the app’s Material 3 fallback palette and simulates shared connection reuse, the Germany fallback, and unavailable locations with sample data.
+Edit the mockup’s CSS and screen templates, then reload the browser. The preview uses the app’s Material 3 fallback palette and simulates shared connection reuse, the legacy Germany fallback, and unavailable locations with sample data.
 
 ## Build and verification
 

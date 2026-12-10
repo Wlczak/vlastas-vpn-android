@@ -124,6 +124,31 @@ class VpnRepositoryTest {
         assertEquals("""{"group_id":"g2"}""", request.body.readUtf8())
     }
 
+    @Test fun automaticConnectSendsLocationAndTracksAssignment() = runBlocking {
+        signedIn()
+        response("""{"id":"o1","kind":"connect","device_id":"d1","target":"g2","phase":"waiting"}""", 202)
+        val operation = repository.connect("d1", LocationPreference("au", "Australia"))
+        assertEquals("g2", operation?.target)
+        assertEquals(listOf("o1"), repository.profile().pending)
+        val request = server.takeRequest()
+        assertEquals("/api/v1/devices/d1/connect", request.path)
+        assertEquals("""{"country":"au","hostname":""}""", request.body.readUtf8())
+    }
+
+    @Test fun automaticConnectOnlyFallsBackWhenRouteIsMissing() = runBlocking {
+        signedIn()
+        server.enqueue(MockResponse().setResponseCode(404).setBody("404 page not found"))
+        assertNull(repository.connect("d1", LocationPreference()))
+        response("""{"error":{"message":"device not found"}}""", 404)
+        try {
+            repository.connect("d1", LocationPreference())
+            fail("A missing device should surface the backend error")
+        } catch (error: HttpException) {
+            assertEquals(404, error.code())
+        }
+        assertEquals(2, server.requestCount)
+    }
+
     @Test fun refreshReconcilesMissingOperationsAndRevokedDevice() = runBlocking {
         signedIn()
         vault.value = vault.value.copy(profiles = listOf(repository.profile().copy(pending = listOf("lost-operation"))))

@@ -24,12 +24,15 @@ internal fun SettingsScreen(
     onAccount: () -> Unit,
     onUpdates: () -> Unit,
     onConnectionDetails: () -> Unit,
+    onNotifications: () -> Unit,
     onBack: () -> Unit,
 ) {
     SettingsPage("Settings", onBack) {
         SettingsLink("Account and device", R.drawable.ic_account_box, onAccount)
         HorizontalDivider()
         SettingsLink("Connection details", R.drawable.ic_vpn, onConnectionDetails)
+        HorizontalDivider()
+        SettingsLink("VPN notifications", R.drawable.ic_vpn, onNotifications, "Show connection status and Disconnect")
         HorizontalDivider()
         SettingsLink("App updates", R.drawable.ic_update, onUpdates, if (updateAvailable) "Update available" else null)
     }

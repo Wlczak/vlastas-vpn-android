@@ -11,6 +11,7 @@ data class Device(val id: String = "", val ownerId: String = "", val name: Strin
 data class RegisterDevice(val name: String, val publicKey: String)
 data class RenameDevice(val name: String)
 data class MoveDevice(val groupId: String)
+data class ConnectDevice(val country: String, val hostname: String)
 data class Group(
     val id: String = "", val name: String = "", val ownerId: String = "",
     val location: String = "", val appliedLocation: String = "", val enabled: Boolean = false,
@@ -45,6 +46,7 @@ interface VpnApiRoutes {
     @POST("devices") suspend fun register(@Body request: RegisterDevice): Device
     @PATCH("devices/{id}") suspend fun rename(@Path("id") id: String, @Body request: RenameDevice)
     @POST("devices/{id}/group") suspend fun move(@Path("id") id: String, @Body request: MoveDevice): Operation
+    @POST("devices/{id}/connect") suspend fun connect(@Path("id") id: String, @Body request: ConnectDevice): Operation
     @POST("devices/{id}/disconnect") suspend fun disconnect(@Path("id") id: String): Operation
     @GET("groups") suspend fun groups(): List<Group>
     @GET("locations") suspend fun locations(): Catalog

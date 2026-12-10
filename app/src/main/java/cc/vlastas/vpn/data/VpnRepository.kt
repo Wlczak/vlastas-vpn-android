@@ -113,8 +113,24 @@ class VpnRepository(private val vault: Vault, private val factory: ApiFactory) {
         return operation
     }
     suspend fun move(deviceId: String, groupId: String) = remember(api().move(deviceId, MoveDevice(groupId)))
-    suspend fun detachOnDisconnect(device: Device): Operation {
+    suspend fun connect(deviceId: String, preference: LocationPreference): Operation? {
+        val operation = try {
+            api().connect(deviceId, ConnectDevice(preference.country, preference.hostname))
+        } catch (error: retrofit2.HttpException) {
+            // A plain 404 means the route is absent. JSON 404s identify missing resources.
+            if (error.code() == 404 && error.response()?.errorBody()?.contentType()?.subtype != "json") return null
+            throw error
+        }
+        return remember(operation)
+    }
+
+    suspend fun detachOnDisconnect(): Operation? {
+        val identity = profile().identity ?: return null
         val api = api()
+        val accountId = session()?.account?.id
+        val device = api.devices().firstOrNull {
+            it.publicKey == identity.publicKey && it.ownerId == accountId && it.groupId.isNotBlank()
+        } ?: return null
         val operation = try {
             api.disconnect(device.id)
         } catch (error: retrofit2.HttpException) {

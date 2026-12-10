@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Mutex
 
 class VpnApplication : Application() {
@@ -26,8 +27,7 @@ class VpnApplication : Application() {
         if (!wasActive || tunnel.state.value.phase != TunnelPhase.Disconnected) return
         withContext(Dispatchers.IO) {
             if (repository.session() == null) return@withContext
-            val device = repository.refresh().device
-            if (device != null && device.groupId.isNotBlank()) repository.detachOnDisconnect(device)
+            withTimeoutOrNull(5_000) { repository.detachOnDisconnect() }
         }
     }
 }

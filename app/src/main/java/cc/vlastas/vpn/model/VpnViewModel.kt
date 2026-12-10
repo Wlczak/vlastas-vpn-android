@@ -21,8 +21,7 @@ data class ScreenState(
     val origin: String = "", val account: Account? = null, val needsSignIn: Boolean = true,
     val loading: Boolean = true, val busy: Boolean = false, val snapshot: Snapshot? = null,
     val catalog: Catalog? = null, val pool: CredentialPool? = null,
-    val error: String? = null, val notice: String? = null, val locationRecovery: String? = null,
-    val locationApplied: Int = 0,
+    val error: String? = null, val notice: String? = null, val connectionProgress: String? = null,
 ) {
     val pending: Boolean get() = snapshot?.operations?.any { !it.terminal } == true || snapshot?.groups?.any { it.pending } == true
 }
@@ -61,7 +60,7 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
                 try { block() }
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { report(e) }
-                finally { mutable.update { it.copy(busy = false, loading = false) } }
+                finally { mutable.update { it.copy(busy = false, loading = false, connectionProgress = null) } }
             }
         }
     }
@@ -125,7 +124,13 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connectApproved() = perform {
-        checkLocationAssignment()?.let { startTunnel(it) }
+        mutable.update { it.copy(connectionProgress = "Connecting…") }
+        val snapshot = requireNotNull(mutable.value.snapshot)
+        if (snapshot.device == null) {
+            require(!snapshot.enrollmentMissing) { "This phone was removed from your account. Restore its registration to reconnect." }
+            withContext(Dispatchers.IO) { repository.enroll("Android phone") }
+        }
+        startTunnel(applyPreferredLocation())
     }
 
     private fun startTunnel(snapshot: Snapshot) {
@@ -141,30 +146,41 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
     fun saveLocationPreference(preference: LocationPreference) = perform {
         withContext(Dispatchers.IO) { repository.saveLocationPreference(preference) }
         mutable.update { it.copy(snapshot = it.snapshot?.copy(preference = preference)) }
-        if (tunnel.value.phase == TunnelPhase.Connected) checkLocationAssignment()
-        else mutable.update { it.copy(locationRecovery = null) }
+        if (tunnel.value.phase == TunnelPhase.Connected) changeConnectedLocation()
     }
 
-    private suspend fun checkLocationAssignment(): Snapshot? {
-        mutable.update { it.copy(locationRecovery = null) }
-        return try {
+    fun retryConnectedLocation() = perform { changeConnectedLocation() }
+
+    private suspend fun changeConnectedLocation() {
+        mutable.update { it.copy(connectionProgress = "Changing location…") }
+        applyPreferredLocation()
+    }
+
+    private suspend fun applyPreferredLocation(): Snapshot {
+        refreshInternal()
+        var snapshot = requireNotNull(mutable.value.snapshot)
+        val device = requireNotNull(snapshot.device) { "This phone could not be registered. Try connecting again." }
+        val disconnect = snapshot.operations.firstOrNull {
+            it.deviceId == device.id && !it.terminal &&
+                (it.kind == "disconnect" || (it.kind == "move" && it.target.isBlank()))
+        }
+        if (disconnect != null) {
+            awaitOperation(disconnect)
             refreshInternal()
-            assignPreferredLocation(requireNotNull(mutable.value.snapshot)).also {
-                mutable.update { it.copy(locationApplied = it.locationApplied + 1) }
+            snapshot = requireNotNull(mutable.value.snapshot)
+        }
+        val operation = withContext(Dispatchers.IO) { repository.connect(device.id, snapshot.preference) }
+            ?: return assignPreferredLocation(snapshot)
+        awaitOperation(operation)
+        refreshInternal()
+        val target = if (operation.kind == "location") operation.groupId else operation.target
+        return requireNotNull(mutable.value.snapshot).also {
+            require(target.isNotBlank() && it.device?.groupId == target &&
+                it.groups.any { group -> group.id == target && group.phase == "connected" }) {
+                "Could not confirm the connection. Try again."
             }
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            report(error)
-            mutable.update {
-                it.copy(locationRecovery = if (it.needsSignIn || it.snapshot?.device == null) null else it.error)
-            }
-            null
         }
     }
-
-    fun retryConnectedLocation() = perform { checkLocationAssignment() }
-    fun closeLocationRecovery() { mutable.update { it.copy(locationRecovery = null) } }
 
     private suspend fun assignPreferredLocation(snapshot: Snapshot): Snapshot {
         val device = requireNotNull(snapshot.device) { "Register this phone first" }
@@ -225,11 +241,12 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun awaitOperation(initial: Operation) {
         var operation = initial
-        var remainingPolls = 45
-        while (!operation.terminal && remainingPolls > 0) {
-            delay(2_000)
+        var delayMillis = 350L
+        val deadline = android.os.SystemClock.elapsedRealtime() + 90_000
+        while (!operation.terminal && android.os.SystemClock.elapsedRealtime() < deadline) {
+            delay(delayMillis)
             operation = withContext(Dispatchers.IO) { repository.operation(operation.id) }
-            remainingPolls--
+            delayMillis = 1_000
         }
         require(operation.terminal) { "The backend is still applying the change. Wait for it to finish before retrying." }
         require(operation.phase == "completed") { operation.error.ifBlank { "The connection change failed." } }
@@ -237,7 +254,6 @@ class VpnViewModel(application: Application) : AndroidViewModel(application) {
 
     fun disconnect() = perform {
         app.disconnectManually()
-        if (!mutable.value.needsSignIn) refreshInternal()
     }
 
     private fun mutate(block: suspend (Snapshot) -> Unit) = perform {

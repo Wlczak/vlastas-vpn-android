@@ -1,7 +1,10 @@
 package cc.vlastas.vpn.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +15,9 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.text.KeyboardOptions
@@ -31,12 +37,11 @@ private data class Confirmation(val title: String, val message: String, val acti
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit, onSettings: () -> Unit = {}, updateAvailable: Boolean = false, advanced: Boolean = false, recoveringLocation: Boolean = false, onBack: () -> Unit = {}) {
+fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, requestConnect: () -> Unit, onSettings: () -> Unit = {}, updateAvailable: Boolean = false, advanced: Boolean = false, onBack: () -> Unit = {}) {
     var showPreferences by rememberSaveable { mutableStateOf(false) }
     var confirmation by remember { mutableStateOf<Confirmation?>(null) }
     var showRelays by remember { mutableStateOf(false) }
     var relayTarget by remember { mutableStateOf<String?>(null) }
-    var deviceName by remember { mutableStateOf("Android phone") }
     val snapshot = state.snapshot
     val device = snapshot?.device
     val enabled = !state.busy && !state.needsSignIn
@@ -44,14 +49,13 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
     fun chooseRelay(group: String?) { relayTarget = group; showRelays = true; model.loadCatalog() }
 
     val assigned = snapshot?.groups?.firstOrNull { it.id == device?.groupId }
-    val picking = showPreferences && !state.needsSignIn && device != null && !advanced
+    val picking = showPreferences && !state.needsSignIn && snapshot != null && !advanced
     BackHandler(picking || advanced) {
         if (picking) showPreferences = false else onBack()
     }
     Scaffold(topBar = {
         val title = when {
             picking -> "Choose location"
-            recoveringLocation -> "Shared connections"
             advanced -> "Connection details"
             else -> "Vlasta’s VPN"
         }
@@ -60,7 +64,7 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
                 if (picking) showPreferences = false else onBack()
             }
         }, actions = {
-            if (!picking && !advanced && !state.needsSignIn && device != null) {
+            if (!picking && !advanced && !state.needsSignIn && snapshot != null) {
                 IconButton(onClick = onSettings) {
                     BadgedBox(badge = { if (updateAvailable) Badge() }) {
                         Icon(painterResource(R.drawable.ic_settings), if (updateAvailable) "Settings, update available" else "Settings")
@@ -76,9 +80,8 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
             }
         } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (state.loading || state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.error?.takeUnless { recoveringLocation && it == state.locationRecovery }
-                ?.let { MessageCard(it, true, model::dismissMessage) }
+            if (state.loading || (state.busy && (advanced || state.needsSignIn))) LinearProgressIndicator(Modifier.fillMaxWidth())
+            state.error?.let { MessageCard(it, true, model::dismissMessage) }
             state.notice?.let { MessageCard(it, false, model::dismissMessage) }
             tunnel.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             if (state.needsSignIn) {
@@ -100,80 +103,61 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
                     }
                 }
                 TextButton(onClick = model::signOut, enabled = enabled) { Text("Sign out") }
-            } else if (device == null && !advanced) {
-                Text("Register this phone", style = MaterialTheme.typography.titleLarge)
-                Text(if (snapshot.enrollmentMissing) "This phone's registration was removed. Re-enrollment creates a new key and address." else
-                    "Your private key stays encrypted on this phone. Existing devices are managed in the web interface.")
-                OutlinedTextField(deviceName, { deviceName = it }, label = { Text("Device name") },
-                    singleLine = true, enabled = enabled, modifier = Modifier.fillMaxWidth())
-                Button(enabled = enabled && deviceName.isNotBlank(), onClick = {
-                    if (snapshot.enrollmentMissing) confirm("Re-enroll this phone?", "Create a new local identity. Any old device record can be revoked in the web interface.") {
-                        model.enroll(deviceName, true)
-                    } else model.enroll(deviceName, false)
-                }) { Text(if (snapshot.enrollmentMissing) "Re-enroll" else "Register this phone") }
-                if (tunnel.phase != TunnelPhase.Disconnected) {
-                    OutlinedButton(onClick = model::disconnect, enabled = enabled && tunnel.phase != TunnelPhase.Disconnecting) {
-                        Text("Disconnect")
-                    }
-                }
-                TextButton(onClick = model::signOut, enabled = enabled) { Text("Sign out") }
             } else if (!advanced) {
                 val relay = state.catalog?.locations?.firstOrNull { it.hostname == assigned?.appliedLocation }
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(painterResource(R.drawable.ic_vpn), null, Modifier.size(32.dp))
-                        Text(tunnel.phase.name, style = MaterialTheme.typography.headlineMedium)
-                        if (tunnel.phase == TunnelPhase.Connected && assigned?.ready == true) {
-                            relay?.let { Text("${it.countryName} · ${it.cityName}", textAlign = TextAlign.Center) }
-                            Text(assigned.appliedLocation, style = MaterialTheme.typography.bodyMedium)
-                        } else {
-                            Text(if (tunnel.phase == TunnelPhase.Connected) "No ready upstream connection" else
-                                if (state.busy) "Working…" else "Your VPN tunnel is off.",
-                                style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
-                        }
+                val activeLocation = assigned?.takeIf { it.phase == "connected" }?.let {
+                    relay?.let { "${it.countryName} · ${it.cityName}" } ?: it.appliedLocation
+                }
+                ConnectionStatus(tunnel.phase, state.connectionProgress, activeLocation)
+                if (snapshot.enrollmentMissing && tunnel.phase == TunnelPhase.Disconnected) {
+                    Button(
+                        onClick = {
+                            confirm("Restore this phone?", "Create a new VPN registration for this phone.") {
+                                model.enroll("Android phone", true)
+                            }
+                        },
+                        enabled = enabled,
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                    ) { Text("Restore device registration") }
+                } else if (tunnel.phase == TunnelPhase.Disconnected) {
+                    Button(onClick = requestConnect, enabled = enabled, modifier = Modifier.fillMaxWidth().height(56.dp)) {
+                        Text(if (state.connectionProgress != null) "Connecting…" else "Connect")
                     }
+                } else {
+                    OutlinedButton(
+                        onClick = model::disconnect,
+                        enabled = !state.busy && tunnel.phase == TunnelPhase.Connected,
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                    ) { Text("Disconnect") }
                 }
                 OutlinedCard(onClick = { showPreferences = true; model.loadLocations() },
                     enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                    ListItem(headlineContent = { Text(snapshot.preference.title) },
-                        overlineContent = { Text("Preferred location") },
-                        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) })
+                    ListItem(
+                        headlineContent = { Text(snapshot.preference.title) },
+                        overlineContent = { Text("VPN location") },
+                        leadingContent = { Icon(painterResource(R.drawable.ic_location), null) },
+                        trailingContent = { Icon(painterResource(R.drawable.ic_chevron_right), null) },
+                    )
                 }
-                if (tunnel.phase == TunnelPhase.Disconnected) {
-                    Button(onClick = requestConnect, enabled = enabled, modifier = Modifier.fillMaxWidth()) { Text("Connect") }
-                } else {
-                    OutlinedButton(onClick = model::disconnect, enabled = !state.busy && tunnel.phase != TunnelPhase.Disconnecting,
-                        modifier = Modifier.fillMaxWidth()) { Text("Disconnect") }
+                if (tunnel.phase == TunnelPhase.Connected && state.error != null) {
+                    TextButton(onClick = model::retryConnectedLocation, enabled = enabled) { Text("Retry location") }
                 }
             } else {
-                if (recoveringLocation) {
-                    Text("Preferred location: ${snapshot.preference.title}", style = MaterialTheme.typography.titleLarge)
-                    state.locationRecovery?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    Text("Manage a shared connection below, or go back to choose another location.")
-                    Button(
-                        onClick = {
-                            if (tunnel.phase == TunnelPhase.Connected) model.retryConnectedLocation() else requestConnect()
-                        },
-                        enabled = enabled && !state.pending
-                    ) { Text("Retry preferred location") }
-                } else {
-                    Text("${state.account?.username.orEmpty()} · ${state.origin}", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(onClick = model::refresh, enabled = enabled) { Text("Refresh") }
-                        TextButton(onClick = { confirm("Sign out?", "Disconnect this phone and revoke this app's access token. The device enrollment will be retained.", model::signOut) }, enabled = !state.busy) { Text("Sign out") }
-                    }
-                    if (device != null) {
-                        Text(device.name.ifBlank { "This phone" }, style = MaterialTheme.typography.titleLarge)
-                        Text("VPN address: ${device.address}")
-                        var rename by remember(device.id, device.name) { mutableStateOf(device.name) }
-                        OutlinedTextField(rename, { rename = it }, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        TextButton(onClick = { model.rename(rename) }, enabled = enabled && rename.isNotBlank() && rename.trim() != device.name) { Text("Rename") }
-                        if (device.groupId.isBlank()) Text("Choose a ready connection. If an unused connection was cleaned up, your phone remains registered and needs a new assignment.")
-                        else OutlinedButton(onClick = { confirm("Leave connection?", "This phone's existing traffic will drain before it becomes unassigned. Its tunnel stays open but will have no internet route.") { model.move("") } }, enabled = enabled && !state.pending) { Text("Leave connection") }
-                    }
+                Text("${state.account?.username.orEmpty()} · ${state.origin}", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = model::refresh, enabled = enabled) { Text("Refresh") }
+                    TextButton(onClick = { confirm("Sign out?", "Disconnect this phone and revoke this app's access token. The device enrollment will be retained.", model::signOut) }, enabled = !state.busy) { Text("Sign out") }
                 }
-                if (!recoveringLocation) Text("Shared connections", style = MaterialTheme.typography.titleLarge)
+                if (device != null) {
+                    Text(device.name.ifBlank { "This phone" }, style = MaterialTheme.typography.titleLarge)
+                    Text("VPN address: ${device.address}")
+                    var rename by remember(device.id, device.name) { mutableStateOf(device.name) }
+                    OutlinedTextField(rename, { rename = it }, label = { Text("Device name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { model.rename(rename) }, enabled = enabled && rename.isNotBlank() && rename.trim() != device.name) { Text("Rename") }
+                    if (device.groupId.isBlank()) Text("Choose a ready connection. If an unused connection was cleaned up, your phone remains registered and needs a new assignment.")
+                    else OutlinedButton(onClick = { confirm("Leave connection?", "This phone's existing traffic will drain before it becomes unassigned. Its tunnel stays open but will have no internet route.") { model.move("") } }, enabled = enabled && !state.pending) { Text("Leave connection") }
+                }
+                Text("Shared connections", style = MaterialTheme.typography.titleLarge)
                 Button(onClick = { chooseRelay(null) }, enabled = enabled && !state.pending) { Text("Create connection") }
                 if (snapshot.groups.isEmpty()) Text("No connections exist yet. Create one, or ask an administrator to configure the credential pool in the web interface.")
                 snapshot.groups.forEach { group ->
@@ -223,31 +207,58 @@ fun VpnMainScreen(state: ScreenState, tunnel: TunnelState, model: VpnViewModel, 
 }
 
 @Composable
+private fun ConnectionStatus(phase: TunnelPhase, progress: String?, activeLocation: String?) {
+    val connected = phase == TunnelPhase.Connected && activeLocation != null
+    val working = progress != null || phase == TunnelPhase.Connecting || phase == TunnelPhase.Disconnecting
+    val colors = if (connected) listOf(Color(0xFF174E51), Color(0xFF102C3B))
+        else listOf(Color(0xFF263B59), Color(0xFF151E36))
+    val title = progress ?: when (phase) {
+        TunnelPhase.Disconnected -> "Disconnected"
+        TunnelPhase.Connecting -> "Connecting…"
+        TunnelPhase.Connected -> if (connected) "Connected" else "Connection unavailable"
+        TunnelPhase.Disconnecting -> "Disconnecting…"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp))
+            .background(Brush.linearGradient(colors)).padding(horizontal = 24.dp, vertical = 34.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(
+            modifier = Modifier.size(82.dp).background(Color.White.copy(alpha = 0.13f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (working) {
+                CircularProgressIndicator(Modifier.size(64.dp), color = Color(0xFFB7F5E3), strokeWidth = 2.dp)
+            }
+            Icon(
+                painterResource(R.drawable.ic_vpn), null, Modifier.size(36.dp),
+                tint = if (connected) Color(0xFFB7F5E3) else Color.White,
+            )
+        }
+        Text(title, color = Color.White, style = MaterialTheme.typography.headlineMedium, textAlign = TextAlign.Center)
+        if (!activeLocation.isNullOrBlank()) {
+            Text(activeLocation, color = Color(0xFFD5E5EF), textAlign = TextAlign.Center)
+        }
+    }
+}
+
+@Composable
 internal fun AppBackButton(onBack: () -> Unit) {
     IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_arrow_back), "Back") }
 }
 
 @Composable
 private fun PreferencePicker(state: ScreenState, modifier: Modifier, retry: () -> Unit, save: (LocationPreference) -> Unit) {
-    var selectedCountry by rememberSaveable { mutableStateOf(state.snapshot?.preference?.country.orEmpty()) }
-    var selectedLabel by rememberSaveable { mutableStateOf(state.snapshot?.preference?.label.orEmpty()) }
-    var selectedHost by rememberSaveable { mutableStateOf(state.snapshot?.preference?.hostname.orEmpty()) }
-    fun select(country: String, label: String, hostname: String = "") {
-        selectedCountry = country
-        selectedLabel = label
-        selectedHost = hostname
-    }
-
-    Column(modifier.fillMaxSize().padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        RelayPicker(
-            state = state, modifier = Modifier.weight(1f), selectedHost = selectedHost,
-            selectedCountry = selectedCountry, retry = retry,
-            onCountry = { country, label -> select(country, label) },
-            onRelay = { select(it.countryCode, it.countryName.ifBlank { it.countryCode.uppercase() }, it.hostname) },
-        )
-        Button(onClick = { save(LocationPreference(selectedCountry, selectedLabel, selectedHost)) },
-            enabled = !state.busy, modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) { Text("Save location") }
-    }
+    val preference = state.snapshot?.preference ?: LocationPreference()
+    RelayPicker(
+        state = state, modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
+        selectedHost = preference.hostname, selectedCountry = preference.country, retry = retry,
+        onCountry = { country, label -> if (!state.busy) save(LocationPreference(country, label)) },
+        onRelay = {
+            if (!state.busy) save(LocationPreference(it.countryCode, it.countryName.ifBlank { it.countryCode.uppercase() }, it.hostname))
+        },
+    )
 }
 
 @Composable
@@ -277,8 +288,7 @@ private fun RelayPicker(
             item {
                 if (onCountry != null) {
                     ListItem(headlineContent = { Text("Any location") },
-                        supportingContent = { Text("Use a shared connection when available.") },
-                        leadingContent = { RadioButton(selectedCountry.isBlank(), onClick = null) },
+                        leadingContent = { RadioButton(selectedCountry.isBlank() && selectedHost.isBlank(), onClick = null) },
                         modifier = Modifier.clickable { onCountry("", "") })
                     HorizontalDivider()
                 }

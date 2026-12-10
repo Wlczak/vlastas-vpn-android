@@ -10,8 +10,6 @@ import cc.vlastas.vpn.updates.UpdateViewModel
 import cc.vlastas.vpn.ui.components.AccountSettingsScreen
 import cc.vlastas.vpn.ui.components.SettingsScreen
 import cc.vlastas.vpn.ui.components.UpdateSettingsScreen
-import android.Manifest
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -49,17 +47,12 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val model by lazy { ViewModelProvider(this)[VpnViewModel::class.java] }
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { model.connectApproved() }
     private val vpnPermission = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        if (it.resultCode == RESULT_OK) startApproved() else model.permissionDenied()
-    }
-    private fun startApproved() {
-        if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else model.connectApproved()
+        if (it.resultCode == RESULT_OK) model.connectApproved() else model.permissionDenied()
     }
     private fun requestConnect() {
         val intent = GoBackend.VpnService.prepare(this)
-        if (intent != null) vpnPermission.launch(intent) else startApproved()
+        if (intent != null) vpnPermission.launch(intent) else model.connectApproved()
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -72,12 +65,6 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(state.needsSignIn) {
                 if (state.needsSignIn) page = "home"
             }
-            LaunchedEffect(state.locationRecovery) {
-                if (state.locationRecovery != null) page = "location-recovery"
-            }
-            LaunchedEffect(state.locationApplied) {
-                if (page == "location-recovery" && state.locationRecovery == null) page = "home"
-            }
             VlastasVPNTheme {
                 when (page) {
                     "settings" -> SettingsScreen(
@@ -85,6 +72,10 @@ class MainActivity : ComponentActivity() {
                         onAccount = { page = "account" },
                         onUpdates = { page = "updates" },
                         onConnectionDetails = { page = "details" },
+                        onNotifications = {
+                            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                        },
                         onBack = { page = "home" },
                     )
                     "account" -> AccountSettingsScreen(
@@ -104,14 +95,8 @@ class MainActivity : ComponentActivity() {
                     )
                     else -> VpnMainScreen(state, tunnel, model, ::requestConnect,
                         onSettings = { page = "settings" }, updateAvailable = updateState.available != null,
-                        advanced = (page == "details" || page == "location-recovery") && !state.needsSignIn,
-                        recoveringLocation = page == "location-recovery",
-                        onBack = {
-                            if (page == "location-recovery") {
-                                model.closeLocationRecovery()
-                                page = "home"
-                            } else page = "settings"
-                        })
+                        advanced = page == "details" && !state.needsSignIn,
+                        onBack = { page = "settings" })
                 }
             }
         }
