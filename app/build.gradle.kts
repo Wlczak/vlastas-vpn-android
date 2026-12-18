@@ -6,7 +6,7 @@ plugins {
 android {
     namespace = "cc.vlastas.vpn"
     compileSdk {
-        version = release(37)
+        version = release(37, 2)
     }
 
     defaultConfig {
